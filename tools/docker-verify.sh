@@ -245,7 +245,16 @@ run_full() {
   echo "Repo root: ${REPO_ROOT}"
   echo "================================================================"
 
+  # Ensure xtrace is disabled and pass -e GITHUB_PAT without =value so the token
+  # never appears in process args or logs.
+  set +x
+  local docker_env_args=()
+  if [[ -n "${GITHUB_PAT:-}" ]]; then
+    docker_env_args+=(-e GITHUB_PAT)
+  fi
+
   docker run --rm -i --platform "${plat}" \
+    ${docker_env_args[@]+"${docker_env_args[@]}"} \
     -v "${REPO_ROOT}:/pkg:ro" \
     "${IMAGE}" bash -s -- "${APT_PACKAGES[*]}" <<'CONTAINER_EOF'
 set -euo pipefail
