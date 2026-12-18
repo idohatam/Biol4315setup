@@ -184,22 +184,27 @@ update_session_path <- function(env_bin,
 
 #' Verify Required Course Tools Resolve via `Sys.which()`
 #'
-#' Checks that every required tool resolves non-empty on `PATH` and warns if any
+#' Checks that every required tool resolves non-empty on `PATH`, warns if any
 #' core bioinformatics binary (`hisat2`, `samtools`, `bowtie2`, `bwa`) resolves
-#' outside `env_bin`.
+#' outside `env_bin`, and ensures `wget` exists at `<env_bin>/wget` even when
+#' `Sys.which("wget")` resolves to system `/usr/bin/wget` on Linux/WSL2.
 #'
 #' @param env_bin Character scalar path to `<env_path>/bin`.
 #' @param tools Character vector of tool names to check.
 #' @param which_fn Function used to locate executables on `PATH` (default:
 #'   `Sys.which`).
+#' @param file_exists_fn Function used to check file existence in `env_bin`
+#'   (default: `file.exists`).
 #'
-#' @return A list with elements `ok`, `resolved`, `missing`, and `outside_env`.
+#' @return A list with elements `ok`, `resolved`, `missing`, `outside_env`, and
+#'   `wget_in_env`.
 #'
 #' @keywords internal
 #' @noRd
 verify_tools_on_path <- function(env_bin,
                                  tools = course_conda_tools(),
-                                 which_fn = Sys.which) {
+                                 which_fn = Sys.which,
+                                 file_exists_fn = file.exists) {
   resolved <- vapply(tools, function(tool) unname(which_fn(tool)), character(1L))
   missing <- tools[!nzchar(resolved)]
 
@@ -207,14 +212,16 @@ verify_tools_on_path <- function(env_bin,
   env_bin_norm <- normalizePath(env_bin, mustWork = FALSE)
   outside_env <- character()
 
+  is_in_env_bin <- function(found_path) {
+    found_dir <- dirname(found_path)
+    found_dir_norm <- dirname(normalizePath(found_path, mustWork = FALSE))
+    identical(found_dir, env_bin) || identical(found_dir_norm, env_bin_norm)
+  }
+
   for (tool in bio_tools) {
     found_path <- resolved[[tool]]
-    if (nzchar(found_path)) {
-      found_dir <- dirname(found_path)
-      found_dir_norm <- dirname(normalizePath(found_path, mustWork = FALSE))
-      if (!identical(found_dir, env_bin) && !identical(found_dir_norm, env_bin_norm)) {
-        outside_env <- c(outside_env, tool)
-      }
+    if (nzchar(found_path) && !is_in_env_bin(found_path)) {
+      outside_env <- c(outside_env, tool)
     }
   }
 
@@ -229,11 +236,20 @@ verify_tools_on_path <- function(env_bin,
     )
   }
 
+  wget_in_env <- TRUE
+  if ("wget" %in% tools && nzchar(resolved[["wget"]]) && !is_in_env_bin(resolved[["wget"]])) {
+    if (!isTRUE(file_exists_fn(file.path(env_bin, "wget")))) {
+      wget_in_env <- FALSE
+      missing <- unique(c(missing, "wget"))
+    }
+  }
+
   list(
     ok = length(missing) == 0L,
     resolved = resolved,
     missing = missing,
-    outside_env = outside_env
+    outside_env = outside_env,
+    wget_in_env = wget_in_env
   )
 }
 
@@ -249,6 +265,8 @@ verify_tools_on_path <- function(env_bin,
 #' @param tools Character vector of course CLI tools to verify.
 #' @param which_fn Function used to locate executables on `PATH` (default:
 #'   `Sys.which`).
+#' @param file_exists_fn Function used to check file existence in `env_bin`
+#'   (default: `file.exists`).
 #'
 #' @return A structured step result list.
 #'
@@ -259,7 +277,8 @@ configure_env_path <- function(env_bin,
                                renviron_path = NULL,
                                sysname = Sys.info()[["sysname"]],
                                tools = course_conda_tools(),
-                               which_fn = Sys.which) {
+                               which_fn = Sys.which,
+                               file_exists_fn = file.exists) {
   renv_res <- update_renviron_path(
     env_bin = env_bin,
     condabin = condabin,
@@ -276,7 +295,8 @@ configure_env_path <- function(env_bin,
   verify_res <- verify_tools_on_path(
     env_bin = env_bin,
     tools = tools,
-    which_fn = which_fn
+    which_fn = which_fn,
+    file_exists_fn = file_exists_fn
   )
 
   ok <- isTRUE(renv_res$ok) && isTRUE(verify_res$ok)
