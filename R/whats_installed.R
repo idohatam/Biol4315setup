@@ -1,105 +1,176 @@
-#' @title Conda Workflow Setup
+#' Set Up the BIOL 4315 Conda and R Computational Environment
 #'
-#' @description This wrapper function orchestrates the entire setup workflow for your project.
-#' It downloads and installs Miniconda (if needed), configures Conda channels, updates Conda packages,
-#' installs third-party tools, and installs required R packages. 
-#' Note that this will only work on Mac computers with Intel silicone
+#' Orchestrates the end-to-end setup workflow for BIOL 4315: detects the host
+#' platform and architecture, detects an existing Conda installation or installs
+#' Miniforge3, creates or updates the dedicated Conda environment with required
+#' command-line bioinformatics tools (`hisat2`, `samtools`, `bowtie2`, `bwa`,
+#' `wget`), configures persistent `.Renviron` and live session `PATH` entries,
+#' optionally initializes interactive shell Conda integration, and installs
+#' required CRAN, Bioconductor, and GitHub R packages.
 #'
-#' @return A list summarizing the status of each step in the setup workflow.
-#' Each entry in the list contains a status message indicating success or failure.
+#' @param prefix Optional character scalar giving an explicit Conda installation
+#'   prefix (for example, `"/tmp/my-conda"`). When non-`NULL`, only that prefix
+#'   is inspected or created, with no fallback to home-directory Conda installs
+#'   or `PATH`. When `NULL` (default), probes `~/miniforge3`, `~/miniconda3`,
+#'   `~/mambaforge`, and `PATH`, defaulting to `~/miniforge3` if none is found.
+#' @param env_name Character scalar naming the dedicated Conda environment
+#'   created under `<prefix>/envs/<env_name>` (default: `"biol4315"`).
+#' @param renviron_path Optional character scalar overriding the target
+#'   `.Renviron` file path. When `NULL` (default), uses `R_ENVIRON_USER` if set
+#'   or `~/.Renviron`.
+#' @param update_shell_rc Logical scalar indicating whether to run
+#'   `<prefix>/bin/conda init <shell>` to configure interactive terminal shells
+#'   (default: `TRUE`). Set to `FALSE` to leave shell rc files untouched.
 #'
-#' @details If any critical step fails (e.g., Conda installation or channel setup), 
-#' the function will terminate and print the corresponding error message. 
-#' Non-critical failures (such as failed R package installations) will trigger warnings, 
-#' but the workflow will continue. Note that the function does not take any arguments and 
-#' internally runs a series of helper functions to complete the setup process. 
-#'
-#' @examples {
-#'   # Run the full setup workflow
-#'   report <- conda_whats_installed()
-#'   print(report)
+#' @return A named list summarizing the workflow with elements:
+#' \describe{
+#'   \item{`ok`}{Logical scalar indicating whether every stage succeeded.}
+#'   \item{`platform`}{Platform metadata list (`sysname`, `machine`, `os`,
+#'     `subdir`, `installer_url`, `path_order`, `default_shell`, and `wsl`,
+#'     where `wsl` contains `is_wsl`, `wsl_version`, and `distro`).}
+#'   \item{`conda`}{Conda detection or Miniforge3 installation step result.}
+#'   \item{`env`}{Dedicated Conda environment and CLI tool setup step result.}
+#'   \item{`path`}{Persistent `.Renviron`, live session `PATH`, and
+#'     `Sys.which()` verification result.}
+#'   \item{`shell_init`}{Interactive shell `conda init` step result (or skipped
+#'     status).}
+#'   \item{`r_packages`}{CRAN, Bioconductor, and GitHub R package installation
+#'     result.}
 #' }
-#' 
+#'
+#' @details
+#' Supports macOS on Apple Silicon (`osx-arm64`) and Intel (`osx-x86_64`),
+#' Linux (`linux-64`, `linux-aarch64`), and Windows via WSL2 Ubuntu
+#' (`sysname == "Linux"`). Native Windows R sessions
+#' (`Sys.info()[["sysname"]] == "Windows"`) fail fast with an informative error
+#' directing users to WSL2 Ubuntu because Bioconda does not distribute `win-64`
+#' binaries.
+#'
+#' The `.Renviron` `PATH` update uses an idempotent managed marker block and an
+#' OS-aware ordering policy: `<env_bin>` and `<prefix>/condabin` are prepended
+#' on macOS and appended on Linux/WSL2 so Conda toolchains do not shadow system
+#' libraries during Linux R source compilation. `LD_LIBRARY_PATH` is never set.
+#'
+#' On supported Ubuntu releases (`resolute` and `noble` on `x86_64` and
+#' `aarch64`; `jammy` on `x86_64`), the R package installer runs a 5-second
+#' HTTP HEAD probe against Posit Package Manager (`p3m.dev`) to enable binary
+#' CRAN and `BioC_mirror` repositories when no custom mirror is configured,
+#' falling back to `https://cloud.r-project.org` if unavailable. All modified
+#' R `options()` are restored on exit.
+#'
+#' Under WSL, non-blocking warnings are emitted if WSL1 is detected or if the
+#' target Conda `prefix` points to a Windows NTFS mount (`/mnt/*`). Critical
+#' failures during OS verification, platform resolution, Miniforge3
+#' installation, or Conda environment creation raise errors via `stop()`.
+#' Partial R package, `PATH`, or shell initialization issues emit warnings and
+#' set `ok = FALSE` in the returned summary list.
+#'
+#' @examples
+#' \dontrun{
+#'   # Run the full setup workflow with default user paths
+#'   report <- conda_whats_installed()
+#'   report$ok
+#'
+#'   # Run in an isolated prefix without modifying shell rc files
+#'   report <- conda_whats_installed(
+#'     prefix = "/tmp/biol4315-conda",
+#'     renviron_path = "/tmp/biol4315.Renviron",
+#'     update_shell_rc = FALSE
+#'   )
+#' }
+#'
 #' @export
+conda_whats_installed <- function(prefix = NULL,
+                                  env_name = "biol4315",
+                                  renviron_path = NULL,
+                                  update_shell_rc = TRUE) {
+  assert_supported_os()
+  platform <- resolve_platform()
+  log_platform_info(platform)
 
-conda_whats_installed <- function(){
-  #set up a list for report
-  report <- list()
-  
-  #Check if conda is installed
-  if(!conda_check()){
-    message("Conda isn't installed, miniconda will be downloaded and installed")
-    report$conda_dl_inst <- conda_dl()
-    check_step(report$conda_dl_inst, "")
-    if(any(grepl("fail",report$conda_dl_inst, ignore.case = TRUE))){
-      message("Setup workflow stopped: 
-              Miniconda installation encountered the following issue, 
-              please resulove it and try again")
-      print(report$conda_dl_inst)
-      stop()
-    }else{
-      message("Miniconda installation successful")
-    }
-    
-  }else{
-    report$conda_dl_inst <- "conda is installed"
-    message("Conda was previosly installed")
+  conda_info <- find_conda_prefix(prefix = prefix)
+  warn_if_wsl_mnt_prefix(prefix = conda_info$prefix, wsl_info = platform$wsl)
+  if (isTRUE(conda_info$found)) {
+    message(
+      sprintf(
+        "Existing Conda installation found at '%s' (source: %s).",
+        conda_info$prefix,
+        conda_info$source
+      )
+    )
+    conda_res <- list(
+      ok = TRUE,
+      status = "reused",
+      prefix = conda_info$prefix,
+      conda_bin = conda_info$conda_bin,
+      mamba_bin = conda_info$mamba_bin,
+      installed = FALSE,
+      reused = TRUE,
+      source = conda_info$source,
+      message = sprintf("Reusing existing Conda installation at '%s'.", conda_info$prefix)
+    )
+  } else {
+    message(
+      sprintf(
+        "No Conda installation found at target prefix '%s'; installing Miniforge3.",
+        conda_info$prefix
+      )
+    )
+    conda_res <- install_miniforge(prefix = conda_info$prefix, platform = platform)
+    conda_res$source <- conda_info$source
   }
-  
- 
-  #check channels and setup
-  message("Proceeding with seting up channles")
-  report$conda_channel_setup <- conda_channels_setup()
-  #s
-  if(any(grepl("fail", report$conda_channel_setup, ignore.case = TRUE))){
-    message("Setup workflow stopped because at least one channel setup failed")
-    print(report$conda_channel_setup)
-    stop()
-  }else{
-    message("Conda channels set successfully")
+
+  env_res <- setup_conda_env(conda_info = conda_res, env_name = env_name)
+
+  condabin <- file.path(conda_res$prefix, "condabin")
+  path_res <- configure_env_path(
+    env_bin = env_res$env_bin,
+    condabin = condabin,
+    renviron_path = renviron_path,
+    sysname = platform$sysname
+  )
+  if (!isTRUE(path_res$ok)) {
+    warning(path_res$message, call. = FALSE)
   }
-  #conda update
-  
-  message("Updating preinstalled conda packages")
-  
-  report$conda_update <- conda_update()
-  
-  if(any(grepl("fail", report$conda_update, ignore.case = TRUE))){
-    message("Setup workflow stopped because at least one channel setup failed")
-    print(report$conda_update_setup)
-    stop()
-  }else{
-    message("Conda packages were updated successfully")
+
+  shell_res <- init_conda_shell(
+    conda_bin = conda_res$conda_bin,
+    prefix = conda_res$prefix,
+    update_shell_rc = update_shell_rc,
+    sysname = platform$sysname
+  )
+  if (!isTRUE(shell_res$ok)) {
+    warning(shell_res$message, call. = FALSE)
   }
-  
-  #check tools
-  
-  message("Installing the required 3rd party tools via conda")
-  
-  report$conda_tool_setup <- conda_check_tools()
-  
-  if(any(grepl("fail", report$conda_tool_setup, ignore.case = TRUE))){
-    warning("installation of at least one of the 3rd party tools failed installation of R packages will continue however make sure to check the issue")
-    print(report$conda_tool_setup)
-  }else{
-    message("The required 3rd party tools were successfully installed")
+
+  message("Checking and installing required R packages...")
+  r_pkg_res <- package_setup(
+    sysname = platform$sysname,
+    machine = platform$machine
+  )
+  if (!isTRUE(r_pkg_res$ok)) {
+    warning(r_pkg_res$message, call. = FALSE)
   }
-  
-  #install R packages
-  message("installing the required R packages")
-  
-  report$R_packages_setup <- package_setup()
-  
-  if(any(grepl("fail", report$R_packages_setup, ignore.case = TRUE))){
-    warning("installation of at least one one package failed installation of R packages will continue however make sure to check the issue")
-    print(report$R_package_setup)
-  }else{
-    message("The required R packages were successfully installed")
+
+  overall_ok <- isTRUE(conda_res$ok) &&
+    isTRUE(env_res$ok) &&
+    isTRUE(path_res$ok) &&
+    isTRUE(shell_res$ok) &&
+    isTRUE(r_pkg_res$ok)
+
+  if (overall_ok) {
+    message("BIOL 4315 setup workflow completed successfully.")
+  } else {
+    message("BIOL 4315 setup workflow finished with warnings; inspect the returned report.")
   }
-  
-  
-  #print report
-  message("The setup workflow completed")
-  return(report)
-  
+
+  list(
+    ok = overall_ok,
+    platform = platform,
+    conda = conda_res,
+    env = env_res,
+    path = path_res,
+    shell_init = shell_res,
+    r_packages = r_pkg_res
+  )
 }

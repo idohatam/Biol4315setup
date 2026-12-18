@@ -2,32 +2,98 @@
 % Please edit documentation in R/whats_installed.R
 \name{conda_whats_installed}
 \alias{conda_whats_installed}
-\title{Conda Workflow Setup}
+\title{Set Up the BIOL 4315 Conda and R Computational Environment}
 \usage{
-conda_whats_installed()
+conda_whats_installed(
+  prefix = NULL,
+  env_name = "biol4315",
+  renviron_path = NULL,
+  update_shell_rc = TRUE
+)
+}
+\arguments{
+\item{prefix}{Optional character scalar giving an explicit Conda installation
+prefix (for example, \code{"/tmp/my-conda"}). When non-\code{NULL}, only that prefix
+is inspected or created, with no fallback to home-directory Conda installs
+or \code{PATH}. When \code{NULL} (default), probes \verb{~/miniforge3}, \verb{~/miniconda3},
+\verb{~/mambaforge}, and \code{PATH}, defaulting to \verb{~/miniforge3} if none is found.}
+
+\item{env_name}{Character scalar naming the dedicated Conda environment
+created under \verb{<prefix>/envs/<env_name>} (default: \code{"biol4315"}).}
+
+\item{renviron_path}{Optional character scalar overriding the target
+\code{.Renviron} file path. When \code{NULL} (default), uses \code{R_ENVIRON_USER} if set
+or \verb{~/.Renviron}.}
+
+\item{update_shell_rc}{Logical scalar indicating whether to run
+\verb{<prefix>/bin/conda init <shell>} to configure interactive terminal shells
+(default: \code{TRUE}). Set to \code{FALSE} to leave shell rc files untouched.}
 }
 \value{
-A list summarizing the status of each step in the setup workflow.
-Each entry in the list contains a status message indicating success or failure.
+A named list summarizing the workflow with elements:
+\describe{
+\item{\code{ok}}{Logical scalar indicating whether every stage succeeded.}
+\item{\code{platform}}{Platform metadata list (\code{sysname}, \code{machine}, \code{os},
+\code{subdir}, \code{installer_url}, \code{path_order}, \code{default_shell}, and \code{wsl},
+where \code{wsl} contains \code{is_wsl}, \code{wsl_version}, and \code{distro}).}
+\item{\code{conda}}{Conda detection or Miniforge3 installation step result.}
+\item{\code{env}}{Dedicated Conda environment and CLI tool setup step result.}
+\item{\code{path}}{Persistent \code{.Renviron}, live session \code{PATH}, and
+\code{Sys.which()} verification result.}
+\item{\code{shell_init}}{Interactive shell \verb{conda init} step result (or skipped
+status).}
+\item{\code{r_packages}}{CRAN, Bioconductor, and GitHub R package installation
+result.}
+}
 }
 \description{
-This wrapper function orchestrates the entire setup workflow for your project.
-It downloads and installs Miniconda (if needed), configures Conda channels, updates Conda packages,
-installs third-party tools, and installs required R packages.
-Note that this will only work on Mac computers with Intel silicone
+Orchestrates the end-to-end setup workflow for BIOL 4315: detects the host
+platform and architecture, detects an existing Conda installation or installs
+Miniforge3, creates or updates the dedicated Conda environment with required
+command-line bioinformatics tools (\code{hisat2}, \code{samtools}, \code{bowtie2}, \code{bwa},
+\code{wget}), configures persistent \code{.Renviron} and live session \code{PATH} entries,
+optionally initializes interactive shell Conda integration, and installs
+required CRAN, Bioconductor, and GitHub R packages.
 }
 \details{
-If any critical step fails (e.g., Conda installation or channel setup),
-the function will terminate and print the corresponding error message.
-Non-critical failures (such as failed R package installations) will trigger warnings,
-but the workflow will continue. Note that the function does not take any arguments and
-internally runs a series of helper functions to complete the setup process.
+Supports macOS on Apple Silicon (\code{osx-arm64}) and Intel (\code{osx-x86_64}),
+Linux (\code{linux-64}, \code{linux-aarch64}), and Windows via WSL2 Ubuntu
+(\code{sysname == "Linux"}). Native Windows R sessions
+(\code{Sys.info()[["sysname"]] == "Windows"}) fail fast with an informative error
+directing users to WSL2 Ubuntu because Bioconda does not distribute \code{win-64}
+binaries.
+
+The \code{.Renviron} \code{PATH} update uses an idempotent managed marker block and an
+OS-aware ordering policy: \verb{<env_bin>} and \verb{<prefix>/condabin} are prepended
+on macOS and appended on Linux/WSL2 so Conda toolchains do not shadow system
+libraries during Linux R source compilation. \code{LD_LIBRARY_PATH} is never set.
+
+On supported Ubuntu releases (\code{resolute} and \code{noble} on \code{x86_64} and
+\code{aarch64}; \code{jammy} on \code{x86_64}), the R package installer runs a 5-second
+HTTP HEAD probe against Posit Package Manager (\code{p3m.dev}) to enable binary
+CRAN and \code{BioC_mirror} repositories when no custom mirror is configured,
+falling back to \verb{https://cloud.r-project.org} if unavailable. All modified
+R \code{options()} are restored on exit.
+
+Under WSL, non-blocking warnings are emitted if WSL1 is detected or if the
+target Conda \code{prefix} points to a Windows NTFS mount (\verb{/mnt/*}). Critical
+failures during OS verification, platform resolution, Miniforge3
+installation, or Conda environment creation raise errors via \code{stop()}.
+Partial R package, \code{PATH}, or shell initialization issues emit warnings and
+set \code{ok = FALSE} in the returned summary list.
 }
 \examples{
-{
-  # Run the full setup workflow
+\dontrun{
+  # Run the full setup workflow with default user paths
   report <- conda_whats_installed()
-  print(report)
+  report$ok
+
+  # Run in an isolated prefix without modifying shell rc files
+  report <- conda_whats_installed(
+    prefix = "/tmp/biol4315-conda",
+    renviron_path = "/tmp/biol4315.Renviron",
+    update_shell_rc = FALSE
+  )
 }
 
 }

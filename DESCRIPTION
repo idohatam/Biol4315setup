@@ -1,17 +1,29 @@
 Package: Biol4315setup
-Title: Seting up the computational environment for Biol 4315 nucleic acid
-    omics
-Version: 0.1.1
-Authors@R: 
+Title: Set Up the Computational Environment for BIOL 4315 Nucleic Acid Omics
+Version: 0.2.0
+Authors@R:
     person("Ido", "Hatam", , "ihatam@langara.ca", role = c("aut", "cre"))
-Description: A package to streamline the setup of all the nessary R
-    packages, conda and conda packages for the successful completion of
-    Biol 4315 lab
+Description: Automates cross-platform setup of 'Miniforge3'/'Conda', a
+    dedicated 'Bioconda' environment with required bioinformatics
+    command-line tools, persistent '.Renviron' PATH integration, and
+    required CRAN, 'Bioconductor', and 'GitHub' R packages for Langara
+    College's BIOL 4315 Nucleic Acid Omics course on macOS, Linux, and
+    Windows (via WSL2 Ubuntu).
 License: MIT + file LICENSE
+URL: https://github.com/idohatam/Biol4315setup
+BugReports: https://github.com/idohatam/Biol4315setup/issues
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
-RoxygenNote: 7.3.2
-Imports: 
+Imports:
     BiocManager,
     curl,
-    devtools
+    remotes,
+    stats,
+    utils
+Suggests:
+    testthat (>= 3.3.2),
+    withr
+Config/testthat/edition: 3
+SystemRequirements: bash, curl, Conda/Miniforge3 (installed automatically if
+    missing); macOS, Linux, or Windows via WSL2 Ubuntu
+Config/roxygen2/version: 8.1.2
