@@ -7,7 +7,7 @@
 - Added idempotent `~/.Renviron` `PATH` persistence (respecting `R_ENVIRON_USER`) using managed marker blocks with OS-aware ordering (prepend on macOS, append on Linux/WSL2; never sets `LD_LIBRARY_PATH`), immediate live session `PATH` updates, and conditional `<prefix>/bin/conda init <shell>` support.
 - Added optional parameters to `conda_whats_installed(prefix = NULL, env_name = "biol4315", renviron_path = NULL, update_shell_rc = TRUE)` and adopted a uniform structured return schema (`list(ok, platform, conda, env, path, shell_init, r_packages)`).
 - Fixed R package installation status checks, added Ubuntu `VERSION_CODENAME`-aware Posit Package Manager (`p3m.dev`) CRAN and `BioC_mirror` binary mirror detection with a 5-second HTTP HEAD probe and `https://cloud.r-project.org` fallback, and restored all modified `options()` via `on.exit()`.
-- Replaced `devtools` with lightweight `remotes` in `Imports`, completed `DESCRIPTION` metadata (`stats`, `utils`, `Suggests`, `URL`, `BugReports`, `SystemRequirements`), and updated documentation and `README.md` with Linux/WSL2 Ubuntu prerequisites.
+- Replaced `devtools` with lightweight `remotes` in `Imports`, completed `DESCRIPTION` metadata (`stats`, `utils`, `Suggests`, `URL`, `BugReports`, `SystemRequirements`), and updated documentation and `README.md` with cross-platform setup guides (including Linux/WSL2 Ubuntu system prerequisites and the Windows WSL2 R 4.6+ & RStudio Server Open Source workflow).
 
 # Biol4315setup 0.1.1
 

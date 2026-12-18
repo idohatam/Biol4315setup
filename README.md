@@ -14,15 +14,18 @@ The `Biol4315setup` package automates the setup of the computational environment
 | **Windows via WSL2 Ubuntu** | `x86_64`, `aarch64` | `linux-64`, `linux-aarch64` | Full support |
 | **Native Windows R** | Any | *Unsupported* | Stops gracefully with WSL2 Ubuntu instructions |
 
-> **Why is native Windows R not supported?** Bioconda bioinformatics tools (`hisat2`, `samtools`, `bowtie2`, `bwa`) are not distributed for `win-64`. If you run `conda_whats_installed()` in native Windows R, it stops immediately with step-by-step WSL2 Ubuntu setup instructions.
+> **Why is native Windows R not supported?** Bioconda bioinformatics tools (`hisat2`, `samtools`, `bowtie2`, `bwa`) are not distributed for `win-64`. If you run `conda_whats_installed()` in native Windows R (including **native Windows RStudio Desktop**, which cannot connect to WSL2), it stops immediately with step-by-step WSL2 Ubuntu setup instructions. On **native Linux**, RStudio Desktop works directly with `Biol4315setup`.
 
 ---
 
 ## Linux & Windows (WSL2 Ubuntu) Prerequisites
 
-macOS users can skip directly to [Installation](#installation).
+macOS users (T450 lab iMacs and personal Macs) can skip directly to [Installation](#installation).
 
-### 1. Windows Users: Install WSL2 Ubuntu First
+- **Native Linux users:** Native Linux **RStudio Desktop** works directly with `Biol4315setup`. Complete Steps 2 and 3 below, then jump to [Installation](#installation).
+- **Windows users:** Native Windows **RStudio Desktop cannot connect to WSL2** and will trigger the native-Windows guard. For BIOL 4315 on Windows, the recommended IDE is the free **RStudio Server Open Source Edition** (AGPLv3) running inside WSL2 Ubuntu and opened in Chrome or Edge at `http://localhost:8787` — giving you the same RStudio interface used in the T450 lab. *(Already have **Positron** or **VS Code** installed on Windows? You can use either instead via the **Remote-WSL** extension attached to `Ubuntu-24.04`, and skip Step 4 below.)*
+
+### 1. Windows Users: Install WSL2 Ubuntu 24.04 First
 
 Open **PowerShell as Administrator** and run:
 
@@ -30,11 +33,39 @@ Open **PowerShell as Administrator** and run:
 wsl --install -d Ubuntu-24.04
 ```
 
-Restart if prompted, launch **Ubuntu**, and create your Linux username and password. Keep your Conda installation and course project files inside your Linux `ext4` home directory (`~/`) — **not** under `/mnt/c/...`, where Windows NTFS I/O is 10–50x slower and breaks Conda POSIX symlinks and permissions.
+Restart Windows if prompted, launch the **Ubuntu** app from the Start menu, and create your Linux username and password (remember these — you will use them to sign in to RStudio Server). Keep your Conda installation, R projects, and **FASTQ/analysis folders** inside your Linux `ext4` home directory (e.g., `~/biol4315/...`) — **not** under `/mnt/c/...`, where Windows NTFS I/O is 10–50x slower and breaks Conda POSIX symlinks and permissions.
 
-### 2. Install Ubuntu System Libraries (Ubuntu 24.04 / 22.04)
+### 2. Install R 4.6+ from CRAN (Ubuntu 24.04 / 22.04)
 
-Inside your Linux or WSL2 Ubuntu terminal, install R (4.6+) and the required system libraries:
+Ubuntu's default `apt` repository ships an older version of R. Inside your Linux or WSL2 Ubuntu terminal, add CRAN's official Ubuntu repository (`noble-cran40` on Ubuntu 24.04) and install **R 4.6+** (`r-base` and `r-base-dev`):
+
+```bash
+sudo apt-get update -qq
+sudo apt-get install -y --no-install-recommends software-properties-common dirmngr wget ca-certificates
+
+# Add CRAN's official Ubuntu signing key (Michael Rutter)
+wget -qO- https://cloud.r-project.org/bin/linux/ubuntu/marutter_pubkey.asc | \
+  sudo tee /etc/apt/trusted.gpg.d/cran_ubuntu_key.asc > /dev/null
+
+# Optional: verify key fingerprint matches E298A3A825C0D65DFD57CBB651716619E084DAB9
+gpg --show-keys /etc/apt/trusted.gpg.d/cran_ubuntu_key.asc
+
+# Add the CRAN repository for your Ubuntu release (e.g., noble-cran40 on Ubuntu 24.04)
+sudo add-apt-repository -y "deb https://cloud.r-project.org/bin/linux/ubuntu $(lsb_release -cs)-cran40/"
+
+# Install R and development headers
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends r-base r-base-dev
+
+# Confirm R 4.6+ is installed
+R --version
+```
+
+> **Important — do NOT run `sudo R`:** Always start R as your normal Ubuntu user (or inside RStudio Server). Running `sudo R` installs packages as `root` into system directories and causes permission errors during coursework.
+
+### 3. Install Ubuntu System Libraries (Ubuntu 24.04 / 22.04)
+
+Inside your Linux or WSL2 Ubuntu terminal, install the system libraries required by the course's CRAN and Bioconductor packages:
 
 ```bash
 sudo apt-get update && sudo apt-get install -y \
@@ -48,11 +79,40 @@ sudo apt-get update && sudo apt-get install -y \
 
 *(Optional: if you plan to run `fastqcr::fastqc()` directly from R, also install `default-jre` and FastQC; parsing existing FastQC reports does not require Java or FastQC.)*
 
+### 4. Windows Users: Install Free RStudio Server Open Source Edition (Recommended)
+
+Inside your WSL2 Ubuntu terminal, download and install the free **RStudio Server Open Source Edition** (AGPLv3) `.deb` package from [Posit's RStudio Server download page](https://posit.co/download/rstudio-server/) (select **Ubuntu / Debian** if a newer release is posted):
+
+```bash
+curl -LO https://download2.rstudio.org/server/jammy/amd64/rstudio-server-2026.12.0-298-amd64.deb
+sudo apt-get install -y ./rstudio-server-*.deb
+rm -f rstudio-server-*.deb
+```
+
+> **Windows on ARM (`arm64` / `aarch64`) note:** Posit officially ships `amd64`-only stable open-source `.deb` builds on [posit.co/download/rstudio-server](https://posit.co/download/rstudio-server/). If `uname -m` returns `aarch64` in WSL2 (for example, on a Snapdragon/ARM64 Windows laptop), skip the `amd64` `.deb` install above and use **WSL2 terminal R** (`R`) or **Positron / VS Code** with the **Remote-WSL** extension attached to `Ubuntu-24.04`.
+
+### 5. First-Time Launch & Daily WSL2 Workflow
+
+1. **Start and verify RStudio Server:** WSL2 with `systemd` enabled normally starts RStudio Server automatically once Ubuntu is running, or you can start/verify it manually in the Ubuntu terminal:
+   ```bash
+   sudo rstudio-server start
+   sudo rstudio-server status
+   ```
+2. **Open RStudio in your browser:** Visit **`http://localhost:8787`** in Chrome or Edge and **bookmark it** for daily coursework.
+3. **Sign in:** Enter the **Ubuntu username and password** you created when you first launched WSL2 Ubuntu (not your Windows login or PIN).
+4. **After a Windows reboot:** Open the **Ubuntu** app from the Start menu first to wake WSL2, then open your `http://localhost:8787` bookmark (if the page does not load right away, run `sudo rstudio-server start` in the Ubuntu terminal).
+5. **Keep course data on Linux `ext4`:** Store Conda (`~/miniforge3`), R projects, and **FASTQ/analysis folders** inside your Ubuntu home directory (e.g., `~/biol4315/...`), **not** under `/mnt/c/...`.
+6. **Move files between Windows and WSL2:** Either use RStudio's **Files** pane (**Upload** to copy files into WSL2; **More → Export** to download files to Windows) or browse your Ubuntu home directory directly in **Windows Explorer** at:
+   ```text
+   \\wsl$\Ubuntu-24.04\home\<user>\
+   ```
+   *(Replace `<user>` with your Ubuntu username.)*
+
 ---
 
 ## Installation
 
-Install `Biol4315setup` from GitHub using `remotes` (run inside your macOS R session, Linux R session, or WSL2 Ubuntu R session):
+Install `Biol4315setup` from GitHub using `remotes` (run inside your macOS RStudio/R session, native Linux RStudio/R session, or WSL2 Ubuntu **RStudio Server** at `http://localhost:8787` — never under `sudo R`):
 
 ```r
 install.packages("remotes")
@@ -104,6 +164,8 @@ It returns a structured named list containing:
 
 ## Troubleshooting
 
+- **`http://localhost:8787` not loading after a Windows reboot:** WSL2 stops when Windows restarts. Open the **Ubuntu** app from the Start menu to wake WSL2, then run `sudo rstudio-server start` (and verify with `sudo rstudio-server status`) before refreshing `http://localhost:8787`.
+- **Login rejected at `http://localhost:8787`:** RStudio Server authenticates against your Linux account inside WSL2. Sign in with the **Ubuntu username and password** you created on first WSL2 launch — not your Windows login or PIN.
 - **Tools not found in RStudio / Positron after first run:** Restart your R session so `~/.Renviron` is loaded cleanly, then check `Sys.which(c("hisat2", "samtools", "bowtie2", "bwa", "wget"))` or re-run `conda_whats_installed()`.
 - **Using CLI tools in the Terminal:** Open a new terminal window and activate the course environment with:
   ```bash
