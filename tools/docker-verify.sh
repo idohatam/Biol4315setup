@@ -291,7 +291,7 @@ OS_CODENAME="${OS_CODENAME}" Rscript --no-save --no-restore -e '
     HTTPUserAgent = ua,
     repos = c(CRAN = sprintf("https://p3m.dev/cran/__linux__/%s/latest", codename))
   )
-  needed <- c("BiocManager", "curl", "devtools")
+  needed <- c("BiocManager", "curl", "remotes")
   missing <- needed[!vapply(needed, requireNamespace, logical(1), quietly = TRUE)]
   if (length(missing) > 0) {
     install.packages(missing)
