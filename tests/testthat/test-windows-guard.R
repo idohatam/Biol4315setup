@@ -44,7 +44,7 @@ test_that("resolve_platform triggers native-Windows guard immediately", {
 test_that("conda_whats_installed fails fast on native Windows with zero downstream side effects", {
   real_assert <- assert_supported_os
   downstream_calls <- character()
-  tmp_dir <- withr::local_tempdir()
+  tmp_dir <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = FALSE)
   fake_prefix <- file.path(tmp_dir, "should-not-exist-conda")
   fake_renviron <- file.path(tmp_dir, "should-not-exist.Renviron")
 

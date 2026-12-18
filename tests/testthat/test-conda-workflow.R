@@ -1,5 +1,5 @@
 test_that("find_conda_prefix respects explicit prefix isolation and default probe priority", {
-  tmp_dir <- withr::local_tempdir()
+  tmp_dir <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = FALSE)
   fake_home <- file.path(tmp_dir, "home")
   withr::local_envvar(HOME = fake_home, R_USER = fake_home)
 
@@ -137,10 +137,10 @@ test_that("install_miniforge rejects spaces, cleans temp installer on errors, an
     env = character(),
     proc_version_path = ""
   )
-  tmp_dir <- withr::local_tempdir()
+  fake_root <- "/tmp/biol4315-test-mf"
 
   expect_error(
-    install_miniforge(prefix = file.path(tmp_dir, "path with spaces"), platform = platform),
+    install_miniforge(prefix = file.path(fake_root, "path with spaces"), platform = platform),
     "cannot contain whitespace",
     fixed = TRUE
   )
@@ -150,7 +150,7 @@ test_that("install_miniforge rejects spaces, cleans temp installer on errors, an
   expect_error(
     suppressMessages(
       install_miniforge(
-        prefix = file.path(tmp_dir, "dl-fail"),
+        prefix = file.path(fake_root, "dl-fail"),
         platform = platform,
         download_fn = function(url, destfile) {
           dl_dest <<- destfile
@@ -168,10 +168,10 @@ test_that("install_miniforge rejects spaces, cleans temp installer on errors, an
 
   # Non-zero bash exit cleans up temp .sh installer and reports captured tail
   bash_dest <- NULL
-  expect_error(
+  err_bash <- expect_error(
     suppressMessages(
       install_miniforge(
-        prefix = file.path(tmp_dir, "bash-fail"),
+        prefix = file.path(fake_root, "bash-fail"),
         platform = platform,
         download_fn = function(url, destfile) {
           bash_dest <<- destfile
@@ -188,10 +188,11 @@ test_that("install_miniforge rejects spaces, cleans temp installer on errors, an
     "exit status 13",
     fixed = TRUE
   )
+  expect_match(conditionMessage(err_bash), "disk full error", fixed = TRUE)
   expect_false(file.exists(bash_dest))
 
   # Reusing an existing Conda prefix makes zero download or bash calls
-  reuse_prefix <- file.path(tmp_dir, "mf-reuse")
+  reuse_prefix <- file.path(fake_root, "mf-reuse")
   res_reuse <- install_miniforge(
     prefix = reuse_prefix,
     platform = platform,
@@ -206,7 +207,7 @@ test_that("install_miniforge rejects spaces, cleans temp installer on errors, an
   expect_true(res_reuse$reused)
 
   # Successful install passes expected bash arguments and isolated env
-  ok_prefix <- file.path(tmp_dir, "mf-ok")
+  ok_prefix <- file.path(fake_root, "mf-ok")
   captured <- NULL
   ok_dest <- NULL
   bash_ran <- FALSE
@@ -264,7 +265,7 @@ test_that("parse_conda_list_packages performs exact column-1 matching without su
 })
 
 test_that("setup_conda_env handles fresh create, partial resume, no-op, errors, and condarc", {
-  tmp_dir <- withr::local_tempdir()
+  tmp_dir <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = FALSE)
   prefix <- file.path(tmp_dir, "mf")
   conda_info <- list(
     prefix = prefix,
@@ -465,7 +466,7 @@ test_that("init_conda_shell skips when disabled and runs OS-appropriate conda in
 })
 
 test_that("conda_whats_installed returns structured v0.2.0 schema on pass and partial failure", {
-  tmp_dir <- withr::local_tempdir()
+  tmp_dir <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = FALSE)
   fake_prefix <- file.path(tmp_dir, "mf")
   fake_env_bin <- file.path(fake_prefix, "envs", "biol4315", "bin")
   fake_renviron <- file.path(tmp_dir, "test.Renviron")

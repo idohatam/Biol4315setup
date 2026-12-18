@@ -91,9 +91,6 @@ test_that("probe_http_head handles curl package path and invalid URLs offline", 
     .package = "curl"
   )
   expect_false(probe_http_head("https://p3m.dev/timeout", user_agent = ua, use_curl_pkg = TRUE))
-
-  withr::local_envvar(PATH = "")
-  expect_false(probe_http_head("https://p3m.dev/no-curl", user_agent = ua, use_curl_pkg = FALSE))
 })
 
 test_that("probe_http_head CLI fallback safely quotes User-Agent with spaces and parentheses", {
@@ -144,6 +141,10 @@ test_that("probe_http_head CLI fallback safely quotes User-Agent with spaces and
   expect_false(
     probe_http_head(url = test_url, user_agent = ua, timeout = 5, use_curl_pkg = FALSE)
   )
+
+  # Missing curl on PATH returns FALSE with zero network calls (Unix-only; Win32 SearchPathW finds System32\curl.exe)
+  withr::local_envvar(PATH = "")
+  expect_false(probe_http_head("https://p3m.dev/no-curl", user_agent = ua, use_curl_pkg = FALSE))
 })
 
 test_that("cran_repo_needs_default and resolve_cran_repos preserve custom mirrors and extra repos", {

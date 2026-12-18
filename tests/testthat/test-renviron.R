@@ -1,5 +1,5 @@
 test_that("resolve_renviron_path prioritizes explicit path, R_ENVIRON_USER, then ~/.Renviron", {
-  tmp_dir <- withr::local_tempdir()
+  tmp_dir <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = FALSE)
   explicit_path <- file.path(tmp_dir, "explicit.Renviron")
   env_path <- file.path(tmp_dir, "env_user.Renviron")
 
@@ -23,7 +23,7 @@ test_that("resolve_renviron_path prioritizes explicit path, R_ENVIRON_USER, then
 })
 
 test_that("update_renviron_path creates, updates, quotes spaces, and uses OS-aware ordering", {
-  tmp_dir <- withr::local_tempdir()
+  tmp_dir <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = FALSE)
   env_bin_spaces <- "/mnt/c/Program Files/conda/envs/biol4315/bin"
   condabin_spaces <- "/mnt/c/Program Files/conda/condabin"
 
@@ -90,7 +90,7 @@ test_that("update_renviron_path creates, updates, quotes spaces, and uses OS-awa
 })
 
 test_that("update_renviron_path is strictly idempotent and updates blocks in-place", {
-  tmp_dir <- withr::local_tempdir()
+  tmp_dir <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = FALSE)
   target <- file.path(tmp_dir, "idempotent.Renviron")
   writeLines(
     c(
