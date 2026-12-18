@@ -262,7 +262,18 @@ APT_PKGS="$1"
 
 echo "--- [1] Copy /pkg -> /tmp/pkg ---"
 rm -rf /tmp/pkg
-cp -a /pkg /tmp/pkg
+mkdir -p /tmp/pkg
+# Copy package files without .git/.Rproj.user (may hold OneDrive dataless placeholders) or local artifacts;
+# avoid tar here because GNU tar extraction can hit ENOSYS on linux/amd64 Rosetta emulation.
+for item in /pkg/* /pkg/.Rbuildignore; do
+  base="$(basename "$item")"
+  case "$base" in
+    .git|.Rproj.user|agent-output|.DS_Store|.RData|.Rhistory) continue ;;
+  esac
+  if [[ -e "$item" ]]; then
+    cp -r "$item" /tmp/pkg/
+  fi
+done
 
 echo "--- [2] Install audited Ubuntu apt prerequisites ---"
 export DEBIAN_FRONTEND=noninteractive
@@ -287,6 +298,19 @@ OS_CODENAME="${OS_CODENAME}" Rscript --no-save --no-restore -e '
   }
 '
 R CMD INSTALL /tmp/pkg
+
+# Under Docker Desktop x86_64 emulation on Apple Silicon, Ubuntu 26.04 GNU tar can fail
+# with ENOSYS ("Function not implemented") when extracting nested paths; fall back to
+# R's internal tar implementation only when /usr/bin/tar fails a quick self-test.
+TAR_PROBE_DIR="$(mktemp -d)"
+mkdir -p "${TAR_PROBE_DIR}/src/sub" "${TAR_PROBE_DIR}/dst"
+printf 'ok\n' > "${TAR_PROBE_DIR}/src/sub/f.txt"
+tar -C "${TAR_PROBE_DIR}/src" -czf "${TAR_PROBE_DIR}/p.tar.gz" .
+if ! /usr/bin/tar -xf "${TAR_PROBE_DIR}/p.tar.gz" -C "${TAR_PROBE_DIR}/dst" >/dev/null 2>&1; then
+  echo "Note: /usr/bin/tar failed extraction self-test under emulation; setting TAR=internal for R."
+  export TAR=internal
+fi
+rm -rf "${TAR_PROBE_DIR}"
 
 echo "--- [4] Fresh install from zero Conda state ---"
 rm -rf /tmp/conda-test /tmp/test.Renviron /tmp/test.Renviron.run1
