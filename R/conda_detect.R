@@ -31,7 +31,7 @@ is_executable_file <- function(path) {
 #' @param file_exists_fn Function used to check file existence (default:
 #'   `file.exists`).
 #' @param is_executable_fn Function used to check executable permissions
-#'   (default: [is_executable_file()]).
+#'   (default: `is_executable_file()`).
 #'
 #' @return A list with elements `found` (logical), `prefix` (character scalar),
 #'   `conda_bin` (character scalar or `NA_character_`), `mamba_bin` (character

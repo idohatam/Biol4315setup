@@ -339,7 +339,7 @@ configure_env_path <- function(env_bin,
 #' @param update_shell_rc Logical scalar indicating whether to run `conda init`.
 #' @param sysname Character scalar operating system name.
 #' @param shell_env Character scalar shell path (default: `Sys.getenv("SHELL", "")`).
-#' @param runner Optional subprocess runner injected into [run_cmd()].
+#' @param runner Optional subprocess runner injected into `run_cmd()`.
 #'
 #' @return A structured step result list with elements `ok`, `status`, `shell`,
 #'   and `message`.

@@ -278,7 +278,7 @@ resolve_cran_repos <- function(repos = getOption("repos"),
 #' @param os_release_path Character scalar path to `/etc/os-release`
 #'   (default: `"/etc/os-release"`).
 #' @param probe_url_fn Function used to perform 5-second HTTP HEAD probes
-#'   (default: [probe_http_head()]).
+#'   (default: `probe_http_head()`).
 #' @param bioc_version_fn Optional function returning the active Bioconductor
 #'   version string (default: `NULL`, which queries `BiocManager::version()`
 #'   after CRAN packages are installed).

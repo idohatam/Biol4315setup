@@ -131,7 +131,7 @@ detect_wsl <- function(sysname = Sys.info()[["sysname"]],
 #' `/mnt/<drive>/...` (Windows NTFS DrvFs).
 #'
 #' @param prefix Character scalar target Conda prefix path.
-#' @param wsl_info WSL metadata list returned by [detect_wsl()].
+#' @param wsl_info WSL metadata list returned by `detect_wsl()`.
 #'
 #' @return Invisibly returns `TRUE` if a warning was emitted, `FALSE` otherwise.
 #'
@@ -196,9 +196,9 @@ warn_if_wsl_mnt_prefix <- function(prefix, wsl_info) {
 #' @param machine Character scalar giving the CPU architecture
 #'   (default: `Sys.info()[["machine"]]`).
 #' @param env Named character vector or list of environment variables forwarded
-#'   to [detect_wsl()] (default: `Sys.getenv()`).
+#'   to `detect_wsl()` (default: `Sys.getenv()`).
 #' @param proc_version_path Character scalar path to `/proc/version` forwarded
-#'   to [detect_wsl()].
+#'   to `detect_wsl()`.
 #'
 #' @return A named list with elements `sysname`, `machine`, `os`, `subdir`,
 #'   `installer_url`, `path_order`, `default_shell`, and `wsl`.
@@ -315,7 +315,7 @@ resolve_platform <- function(sysname = Sys.info()[["sysname"]],
 #' Conda subdir to aid troubleshooting (such as x86_64 R running under Rosetta
 #' on Apple Silicon or WSL2/WSL1 on Windows).
 #'
-#' @param platform A platform metadata list returned by [resolve_platform()].
+#' @param platform A platform metadata list returned by `resolve_platform()`.
 #' @param wsl_info Optional WSL metadata list (default: `platform$wsl`).
 #'
 #' @return Invisibly returns `platform`.

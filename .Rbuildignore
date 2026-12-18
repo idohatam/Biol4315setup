@@ -8,3 +8,4 @@
 ^\.agents$
 ^agent-output$
 ^tools$
+^\.github$
