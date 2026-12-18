@@ -3,6 +3,9 @@
 # Linux/WSL2 package implementation and documentation land, preventing premature red CI runs.
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feat/3c-linux-wsl-support
 
 name: integration-matrix
 
