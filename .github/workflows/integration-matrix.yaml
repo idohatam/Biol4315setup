@@ -50,11 +50,15 @@ jobs:
         run: |
           rm -rf /tmp/biol4315-ci-conda /tmp/biol4315-ci.Renviron /tmp/biol4315-ci.Renviron.run1
           Rscript --no-save --no-restore --no-site-file --no-init-file -e '
-            Biol4315setup::conda_whats_installed(
+            res <- Biol4315setup::conda_whats_installed(
               prefix = "/tmp/biol4315-ci-conda",
               renviron_path = "/tmp/biol4315-ci.Renviron",
               update_shell_rc = FALSE
             )
+            if (!isTRUE(res$ok)) {
+              utils::str(res)
+              stop("conda_whats_installed() returned ok = FALSE")
+            }
           '
           test -f /tmp/biol4315-ci.Renviron
           cp /tmp/biol4315-ci.Renviron /tmp/biol4315-ci.Renviron.run1
@@ -63,11 +67,15 @@ jobs:
         shell: bash
         run: |
           Rscript --no-save --no-restore --no-site-file --no-init-file -e '
-            Biol4315setup::conda_whats_installed(
+            res <- Biol4315setup::conda_whats_installed(
               prefix = "/tmp/biol4315-ci-conda",
               renviron_path = "/tmp/biol4315-ci.Renviron",
               update_shell_rc = FALSE
             )
+            if (!isTRUE(res$ok)) {
+              utils::str(res)
+              stop("conda_whats_installed() returned ok = FALSE")
+            }
           '
           if ! cmp -s /tmp/biol4315-ci.Renviron /tmp/biol4315-ci.Renviron.run1; then
             diff -u /tmp/biol4315-ci.Renviron.run1 /tmp/biol4315-ci.Renviron || true
@@ -148,11 +156,15 @@ jobs:
         run: |
           rm -rf /tmp/biol4315-ci-conda /tmp/biol4315-ci.Renviron /tmp/biol4315-ci.Renviron.run1
           Rscript --no-save --no-restore --no-site-file --no-init-file -e '
-            Biol4315setup::conda_whats_installed(
+            res <- Biol4315setup::conda_whats_installed(
               prefix = "/tmp/biol4315-ci-conda",
               renviron_path = "/tmp/biol4315-ci.Renviron",
               update_shell_rc = FALSE
             )
+            if (!isTRUE(res$ok)) {
+              utils::str(res)
+              stop("conda_whats_installed() returned ok = FALSE")
+            }
           '
           test -f /tmp/biol4315-ci.Renviron
           cp /tmp/biol4315-ci.Renviron /tmp/biol4315-ci.Renviron.run1
@@ -161,11 +173,15 @@ jobs:
         shell: bash
         run: |
           Rscript --no-save --no-restore --no-site-file --no-init-file -e '
-            Biol4315setup::conda_whats_installed(
+            res <- Biol4315setup::conda_whats_installed(
               prefix = "/tmp/biol4315-ci-conda",
               renviron_path = "/tmp/biol4315-ci.Renviron",
               update_shell_rc = FALSE
             )
+            if (!isTRUE(res$ok)) {
+              utils::str(res)
+              stop("conda_whats_installed() returned ok = FALSE")
+            }
           '
           if ! cmp -s /tmp/biol4315-ci.Renviron /tmp/biol4315-ci.Renviron.run1; then
             diff -u /tmp/biol4315-ci.Renviron.run1 /tmp/biol4315-ci.Renviron || true
@@ -254,6 +270,10 @@ jobs:
     runs-on: windows-2025
     name: Windows WSL2 (Ubuntu-24.04)
 
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      WSLENV: GITHUB_PAT/u
+
     steps:
       - uses: actions/checkout@v4
 
@@ -312,11 +332,15 @@ jobs:
           set -euo pipefail
           rm -rf /tmp/biol4315-ci-conda /tmp/biol4315-ci.Renviron /tmp/biol4315-ci.Renviron.run1
           Rscript --no-save --no-restore --no-site-file --no-init-file -e '
-            Biol4315setup::conda_whats_installed(
+            res <- Biol4315setup::conda_whats_installed(
               prefix = "/tmp/biol4315-ci-conda",
               renviron_path = "/tmp/biol4315-ci.Renviron",
               update_shell_rc = FALSE
             )
+            if (!isTRUE(res$ok)) {
+              utils::str(res)
+              stop("conda_whats_installed() returned ok = FALSE")
+            }
           '
           test -f /tmp/biol4315-ci.Renviron
           cp /tmp/biol4315-ci.Renviron /tmp/biol4315-ci.Renviron.run1
@@ -326,11 +350,15 @@ jobs:
         run: |
           set -euo pipefail
           Rscript --no-save --no-restore --no-site-file --no-init-file -e '
-            Biol4315setup::conda_whats_installed(
+            res <- Biol4315setup::conda_whats_installed(
               prefix = "/tmp/biol4315-ci-conda",
               renviron_path = "/tmp/biol4315-ci.Renviron",
               update_shell_rc = FALSE
             )
+            if (!isTRUE(res$ok)) {
+              utils::str(res)
+              stop("conda_whats_installed() returned ok = FALSE")
+            }
           '
           if ! cmp -s /tmp/biol4315-ci.Renviron /tmp/biol4315-ci.Renviron.run1; then
             diff -u /tmp/biol4315-ci.Renviron.run1 /tmp/biol4315-ci.Renviron || true

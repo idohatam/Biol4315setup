@@ -255,7 +255,7 @@ echo "--- [1] Copy /pkg -> /tmp/pkg ---"
 rm -rf /tmp/pkg
 cp -a /pkg /tmp/pkg
 
-echo "--- [2] Install audited Ubuntu 24.04 (noble) apt prerequisites ---"
+echo "--- [2] Install audited Ubuntu apt prerequisites ---"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 # shellcheck disable=SC2086
@@ -282,11 +282,15 @@ R CMD INSTALL /tmp/pkg
 echo "--- [4] Fresh install from zero Conda state ---"
 rm -rf /tmp/conda-test /tmp/test.Renviron /tmp/test.Renviron.run1
 Rscript --no-save --no-restore --no-site-file --no-init-file -e '
-  Biol4315setup::conda_whats_installed(
+  res <- Biol4315setup::conda_whats_installed(
     prefix = "/tmp/conda-test",
     renviron_path = "/tmp/test.Renviron",
     update_shell_rc = FALSE
   )
+  if (!isTRUE(res$ok)) {
+    utils::str(res)
+    stop("conda_whats_installed() returned ok = FALSE")
+  }
 '
 if [[ ! -f /tmp/test.Renviron ]]; then
   echo "Error: /tmp/test.Renviron was not created." >&2
@@ -296,11 +300,15 @@ cp /tmp/test.Renviron /tmp/test.Renviron.run1
 
 echo "--- [5] Idempotency rerun & byte-identical .Renviron check ---"
 Rscript --no-save --no-restore --no-site-file --no-init-file -e '
-  Biol4315setup::conda_whats_installed(
+  res <- Biol4315setup::conda_whats_installed(
     prefix = "/tmp/conda-test",
     renviron_path = "/tmp/test.Renviron",
     update_shell_rc = FALSE
   )
+  if (!isTRUE(res$ok)) {
+    utils::str(res)
+    stop("conda_whats_installed() returned ok = FALSE")
+  }
 '
 if ! cmp -s /tmp/test.Renviron /tmp/test.Renviron.run1; then
   echo "Error: /tmp/test.Renviron changed on idempotency rerun!" >&2
