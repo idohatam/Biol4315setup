@@ -1,0 +1,365 @@
+# NOTE: Trigger is intentionally workflow_dispatch ONLY during Phase 3b.
+# push/pull_request triggers on [main, dev] will be enabled in Phase 3c/6 once
+# Linux/WSL2 package implementation and documentation land, preventing premature red CI runs.
+on:
+  workflow_dispatch:
+
+name: integration-matrix
+
+permissions:
+  contents: read
+
+jobs:
+  macos-integration:
+    runs-on: ${{ matrix.config.os }}
+    name: macOS (${{ matrix.config.arch }})
+
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - os: macos-latest
+            arch: osx-arm64
+          # Decision D2: macos-15-intel is scheduled for GitHub runner sunset ~Fall 2027.
+          - os: macos-15-intel
+            arch: osx-x86_64
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-pandoc@v2
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          needs: check
+
+      - name: Install Biol4315setup locally
+        shell: bash
+        run: R CMD INSTALL .
+
+      - name: Fresh install from zero Conda state (isolated /tmp)
+        shell: bash
+        run: |
+          rm -rf /tmp/biol4315-ci-conda /tmp/biol4315-ci.Renviron /tmp/biol4315-ci.Renviron.run1
+          Rscript --no-save --no-restore --no-site-file --no-init-file -e '
+            Biol4315setup::conda_whats_installed(
+              prefix = "/tmp/biol4315-ci-conda",
+              renviron_path = "/tmp/biol4315-ci.Renviron",
+              update_shell_rc = FALSE
+            )
+          '
+          test -f /tmp/biol4315-ci.Renviron
+          cp /tmp/biol4315-ci.Renviron /tmp/biol4315-ci.Renviron.run1
+
+      - name: Idempotency rerun & byte-identical .Renviron check
+        shell: bash
+        run: |
+          Rscript --no-save --no-restore --no-site-file --no-init-file -e '
+            Biol4315setup::conda_whats_installed(
+              prefix = "/tmp/biol4315-ci-conda",
+              renviron_path = "/tmp/biol4315-ci.Renviron",
+              update_shell_rc = FALSE
+            )
+          '
+          if ! cmp -s /tmp/biol4315-ci.Renviron /tmp/biol4315-ci.Renviron.run1; then
+            diff -u /tmp/biol4315-ci.Renviron.run1 /tmp/biol4315-ci.Renviron || true
+            exit 1
+          fi
+
+      - name: Verify fresh R session PATH & Bioconda tools
+        shell: bash
+        run: |
+          R_ENVIRON_USER=/tmp/biol4315-ci.Renviron Rscript --no-save --no-restore --no-site-file --no-init-file -e '
+            path_val <- Sys.getenv("PATH")
+            if (grepl("${PATH", path_val, fixed = TRUE)) {
+              stop("Literal ${PATH found in Sys.getenv(\"PATH\")")
+            }
+            tools <- c("hisat2", "samtools", "bowtie2", "bwa", "wget")
+            resolved <- Sys.which(tools)
+            print(resolved)
+            if (any(!nzchar(resolved))) {
+              stop("Missing tools on PATH: ", paste(names(resolved)[!nzchar(resolved)], collapse = ", "))
+            }
+            expected_bin <- normalizePath("/tmp/biol4315-ci-conda/envs/biol4315/bin", mustWork = TRUE)
+            for (t in c("hisat2", "samtools", "bowtie2", "bwa")) {
+              actual <- normalizePath(resolved[[t]], mustWork = TRUE)
+              if (!startsWith(actual, paste0(expected_bin, "/"))) {
+                stop(sprintf("Tool %s resolved to %s; expected under %s", t, actual, expected_bin))
+              }
+            }
+            if (!file.exists(file.path(expected_bin, "wget"))) {
+              stop("Expected wget in conda env at ", file.path(expected_bin, "wget"))
+            }
+          '
+
+  ubuntu-integration:
+    runs-on: ubuntu-latest
+    name: Ubuntu (linux-64)
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Reclaim runner disk space
+        shell: bash
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL || true
+          df -h
+
+      - name: Install audited Ubuntu apt prerequisites
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential gfortran pkg-config cmake git curl ca-certificates \
+            libcurl4-openssl-dev libssl-dev libxml2-dev libgit2-dev \
+            zlib1g-dev libbz2-dev liblzma-dev libdeflate-dev libpcre2-dev libicu-dev \
+            libsqlite3-dev libblas-dev liblapack-dev libglpk-dev libgmp-dev libgsl-dev \
+            libfontconfig1-dev libharfbuzz-dev libfribidi-dev libfreetype6-dev \
+            libpng-dev libtiff-dev libjpeg-dev libcairo2-dev pandoc
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+          http-user-agent: 'default'
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          needs: check
+
+      - name: Install Biol4315setup locally
+        shell: bash
+        run: R CMD INSTALL .
+
+      - name: Fresh install from zero Conda state (isolated /tmp)
+        shell: bash
+        run: |
+          rm -rf /tmp/biol4315-ci-conda /tmp/biol4315-ci.Renviron /tmp/biol4315-ci.Renviron.run1
+          Rscript --no-save --no-restore --no-site-file --no-init-file -e '
+            Biol4315setup::conda_whats_installed(
+              prefix = "/tmp/biol4315-ci-conda",
+              renviron_path = "/tmp/biol4315-ci.Renviron",
+              update_shell_rc = FALSE
+            )
+          '
+          test -f /tmp/biol4315-ci.Renviron
+          cp /tmp/biol4315-ci.Renviron /tmp/biol4315-ci.Renviron.run1
+
+      - name: Idempotency rerun & byte-identical .Renviron check
+        shell: bash
+        run: |
+          Rscript --no-save --no-restore --no-site-file --no-init-file -e '
+            Biol4315setup::conda_whats_installed(
+              prefix = "/tmp/biol4315-ci-conda",
+              renviron_path = "/tmp/biol4315-ci.Renviron",
+              update_shell_rc = FALSE
+            )
+          '
+          if ! cmp -s /tmp/biol4315-ci.Renviron /tmp/biol4315-ci.Renviron.run1; then
+            diff -u /tmp/biol4315-ci.Renviron.run1 /tmp/biol4315-ci.Renviron || true
+            exit 1
+          fi
+
+      - name: Verify fresh R session PATH & Bioconda tools
+        shell: bash
+        run: |
+          R_ENVIRON_USER=/tmp/biol4315-ci.Renviron Rscript --no-save --no-restore --no-site-file --no-init-file -e '
+            path_val <- Sys.getenv("PATH")
+            if (grepl("${PATH", path_val, fixed = TRUE)) {
+              stop("Literal ${PATH found in Sys.getenv(\"PATH\")")
+            }
+            tools <- c("hisat2", "samtools", "bowtie2", "bwa", "wget")
+            resolved <- Sys.which(tools)
+            print(resolved)
+            if (any(!nzchar(resolved))) {
+              stop("Missing tools on PATH: ", paste(names(resolved)[!nzchar(resolved)], collapse = ", "))
+            }
+            expected_bin <- normalizePath("/tmp/biol4315-ci-conda/envs/biol4315/bin", mustWork = TRUE)
+            for (t in c("hisat2", "samtools", "bowtie2", "bwa")) {
+              actual <- normalizePath(resolved[[t]], mustWork = TRUE)
+              if (!startsWith(actual, paste0(expected_bin, "/"))) {
+                stop(sprintf("Tool %s resolved to %s; expected under %s", t, actual, expected_bin))
+              }
+            }
+            if (!file.exists(file.path(expected_bin, "wget"))) {
+              stop("Expected wget in conda env at ", file.path(expected_bin, "wget"))
+            }
+          '
+
+  windows-native-guard:
+    runs-on: windows-2025
+    name: Windows native fast-fail guard (win-x64)
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: 'release'
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          needs: check
+
+      - name: Install Biol4315setup locally
+        shell: Rscript {0}
+        run: |
+          status <- system2("R", c("CMD", "INSTALL", "--no-multiarch", "."))
+          if (status != 0L) stop("R CMD INSTALL failed")
+
+      - name: Assert native Windows guard fails fast with WSL2 Ubuntu instructions
+        shell: Rscript {0}
+        run: |
+          iso_dir <- tempfile("win-guard-")
+          dir.create(iso_dir, recursive = TRUE)
+          old_wd <- getwd()
+          on.exit(setwd(old_wd), add = TRUE)
+          setwd(iso_dir)
+          Sys.setenv(
+            HOME = iso_dir,
+            USERPROFILE = iso_dir,
+            R_ENVIRON_USER = file.path(iso_dir, ".Renviron")
+          )
+
+          err_msg <- tryCatch({
+            Biol4315setup::conda_whats_installed()
+            NULL
+          }, error = function(e) conditionMessage(e))
+
+          if (is.null(err_msg)) {
+            stop("Expected native Windows guard error from conda_whats_installed(), but call succeeded.")
+          }
+          if (!grepl("WSL2", err_msg, ignore.case = TRUE) || !grepl("Ubuntu", err_msg, ignore.case = TRUE)) {
+            stop("Expected WSL2 Ubuntu instructions in guard error, got: ", err_msg)
+          }
+          cat("Native Windows guard passed with message:\n", err_msg, "\n")
+
+  windows-wsl2-integration:
+    runs-on: windows-2025
+    name: Windows WSL2 (Ubuntu-24.04)
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup WSL2 Ubuntu-24.04
+        uses: Vampire/setup-wsl@v7
+        with:
+          distribution: Ubuntu-24.04
+          use-cache: false
+
+      - name: Install R 4.6 via rig & audited Ubuntu apt prerequisites
+        shell: wsl-bash {0}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential gfortran pkg-config cmake git curl ca-certificates \
+            libcurl4-openssl-dev libssl-dev libxml2-dev libgit2-dev \
+            zlib1g-dev libbz2-dev liblzma-dev libdeflate-dev libpcre2-dev libicu-dev \
+            libsqlite3-dev libblas-dev liblapack-dev libglpk-dev libgmp-dev libgsl-dev \
+            libfontconfig1-dev libharfbuzz-dev libfribidi-dev libfreetype6-dev \
+            libpng-dev libtiff-dev libjpeg-dev libcairo2-dev pandoc
+
+          sudo curl -fsSL https://rig.r-pkg.org/deb/rig.gpg -o /etc/apt/trusted.gpg.d/rig.gpg
+          echo "deb http://rig.r-pkg.org/deb rig main" | sudo tee /etc/apt/sources.list.d/rig.list >/dev/null
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y r-rig
+          sudo rig add 4.6
+          sudo rig default 4.6
+          Rscript --version
+
+      - name: Copy repo into WSL2 ext4 (/tmp/pkg) & install Biol4315setup
+        shell: wsl-bash {0}
+        run: |
+          set -euo pipefail
+          REPO_WSL="$(wslpath -u '${{ github.workspace }}')"
+          rm -rf /tmp/pkg
+          cp -a "${REPO_WSL}" /tmp/pkg
+
+          Rscript --no-save --no-restore -e '
+            ua <- sprintf("R/%s R (%s)", getRversion(), paste(getRversion(), R.version["platform"], R.version["arch"], R.version["os"]))
+            options(
+              HTTPUserAgent = ua,
+              repos = c(CRAN = "https://p3m.dev/cran/__linux__/noble/latest")
+            )
+            needed <- c("BiocManager", "curl", "devtools")
+            missing <- needed[!vapply(needed, requireNamespace, logical(1), quietly = TRUE)]
+            if (length(missing) > 0) {
+              install.packages(missing)
+            }
+          '
+          R CMD INSTALL /tmp/pkg
+
+      - name: Fresh install from zero Conda state inside WSL2 ext4
+        shell: wsl-bash {0}
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/biol4315-ci-conda /tmp/biol4315-ci.Renviron /tmp/biol4315-ci.Renviron.run1
+          Rscript --no-save --no-restore --no-site-file --no-init-file -e '
+            Biol4315setup::conda_whats_installed(
+              prefix = "/tmp/biol4315-ci-conda",
+              renviron_path = "/tmp/biol4315-ci.Renviron",
+              update_shell_rc = FALSE
+            )
+          '
+          test -f /tmp/biol4315-ci.Renviron
+          cp /tmp/biol4315-ci.Renviron /tmp/biol4315-ci.Renviron.run1
+
+      - name: Idempotency rerun & byte-identical .Renviron check
+        shell: wsl-bash {0}
+        run: |
+          set -euo pipefail
+          Rscript --no-save --no-restore --no-site-file --no-init-file -e '
+            Biol4315setup::conda_whats_installed(
+              prefix = "/tmp/biol4315-ci-conda",
+              renviron_path = "/tmp/biol4315-ci.Renviron",
+              update_shell_rc = FALSE
+            )
+          '
+          if ! cmp -s /tmp/biol4315-ci.Renviron /tmp/biol4315-ci.Renviron.run1; then
+            diff -u /tmp/biol4315-ci.Renviron.run1 /tmp/biol4315-ci.Renviron || true
+            exit 1
+          fi
+
+      - name: Verify fresh R session PATH & Bioconda tools inside WSL2
+        shell: wsl-bash {0}
+        run: |
+          set -euo pipefail
+          R_ENVIRON_USER=/tmp/biol4315-ci.Renviron Rscript --no-save --no-restore --no-site-file --no-init-file -e '
+            path_val <- Sys.getenv("PATH")
+            if (grepl("${PATH", path_val, fixed = TRUE)) {
+              stop("Literal ${PATH found in Sys.getenv(\"PATH\")")
+            }
+            tools <- c("hisat2", "samtools", "bowtie2", "bwa", "wget")
+            resolved <- Sys.which(tools)
+            print(resolved)
+            if (any(!nzchar(resolved))) {
+              stop("Missing tools on PATH: ", paste(names(resolved)[!nzchar(resolved)], collapse = ", "))
+            }
+            expected_bin <- normalizePath("/tmp/biol4315-ci-conda/envs/biol4315/bin", mustWork = TRUE)
+            for (t in c("hisat2", "samtools", "bowtie2", "bwa")) {
+              actual <- normalizePath(resolved[[t]], mustWork = TRUE)
+              if (!startsWith(actual, paste0(expected_bin, "/"))) {
+                stop(sprintf("Tool %s resolved to %s; expected under %s", t, actual, expected_bin))
+              }
+            }
+            if (!file.exists(file.path(expected_bin, "wget"))) {
+              stop("Expected wget in conda env at ", file.path(expected_bin, "wget"))
+            }
+          '
