@@ -1,0 +1,106 @@
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:
+
+name: R-CMD-check
+
+permissions:
+  contents: read
+
+jobs:
+  R-CMD-check:
+    runs-on: ${{ matrix.config.os }}
+
+    name: ${{ matrix.config.os }} (${{ matrix.config.arch }})
+
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - os: macos-latest
+            arch: osx-arm64
+            r: 'release'
+          # Decision D2: macos-15-intel is scheduled for GitHub runner sunset ~Fall 2027.
+          - os: macos-15-intel
+            arch: osx-x86_64
+            r: 'release'
+          - os: ubuntu-latest
+            arch: linux-64
+            r: 'release'
+            http-user-agent: 'default'
+          - os: windows-2025
+            arch: win-x64
+            r: 'release'
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      R_KEEP_PKG_SOURCE: yes
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-pandoc@v2
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: ${{ matrix.config.r }}
+          use-public-rspm: true
+          http-user-agent: ${{ matrix.config.http-user-agent }}
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::rcmdcheck
+          needs: check
+
+      - name: Run testthat unit tests
+        env:
+          AGENT: "1"
+        shell: Rscript {0}
+        run: |
+          if (dir.exists("tests/testthat")) {
+            testthat::test_local()
+          } else {
+            cat("No tests/testthat directory present yet; skipping test_local().\n")
+          }
+
+      - name: Verify native Windows fast-fail WSL2 guard
+        if: matrix.config.os == 'windows-2025'
+        shell: Rscript {0}
+        run: |
+          install_status <- system2("R", c("CMD", "INSTALL", "--no-multiarch", "."))
+          if (install_status != 0L) {
+            stop("Failed to install Biol4315setup for native Windows guard check.")
+          }
+
+          # Isolate HOME/USERPROFILE/R_ENVIRON_USER and working directory so host files cannot be modified.
+          iso_dir <- tempfile("win-guard-")
+          dir.create(iso_dir, recursive = TRUE)
+          old_wd <- getwd()
+          on.exit(setwd(old_wd), add = TRUE)
+          setwd(iso_dir)
+          Sys.setenv(
+            HOME = iso_dir,
+            USERPROFILE = iso_dir,
+            R_ENVIRON_USER = file.path(iso_dir, ".Renviron")
+          )
+
+          err_msg <- tryCatch({
+            Biol4315setup::conda_whats_installed()
+            NULL
+          }, error = function(e) conditionMessage(e))
+
+          if (is.null(err_msg)) {
+            stop("Expected native Windows guard error from conda_whats_installed(), but call succeeded.")
+          }
+          if (!grepl("WSL2", err_msg, ignore.case = TRUE) || !grepl("Ubuntu", err_msg, ignore.case = TRUE)) {
+            stop("Guard error did not contain actionable WSL2 Ubuntu instructions. Got: ", err_msg)
+          }
+          cat("Native Windows guard check passed. Error message:\n", err_msg, "\n")
+
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          upload-snapshots: true
+          args: 'c("--no-manual")'
