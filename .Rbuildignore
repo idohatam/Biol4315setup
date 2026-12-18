@@ -9,3 +9,7 @@
 ^agent-output$
 ^tools$
 ^\.github$
+^requierd\.R$
+^\.DS_Store$
+^.*/\.DS_Store$
+^Data$
