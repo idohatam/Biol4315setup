@@ -130,6 +130,8 @@ build_p3m_user_agent <- function() {
 #' @param url Character scalar URL to probe.
 #' @param user_agent Character scalar `User-Agent` header value.
 #' @param timeout Numeric timeout in seconds (default: `5`).
+#' @param use_curl_pkg Logical scalar indicating whether to use the `curl` R
+#'   package when available (default: `requireNamespace("curl", quietly = TRUE)`).
 #'
 #' @return Logical scalar indicating whether the probe returned HTTP 200.
 #'
@@ -137,12 +139,13 @@ build_p3m_user_agent <- function() {
 #' @noRd
 probe_http_head <- function(url,
                             user_agent = build_p3m_user_agent(),
-                            timeout = 5) {
+                            timeout = 5,
+                            use_curl_pkg = requireNamespace("curl", quietly = TRUE)) {
   if (!is.character(url) || length(url) != 1L || is.na(url) || !nzchar(url)) {
     return(FALSE)
   }
 
-  if (requireNamespace("curl", quietly = TRUE)) {
+  if (isTRUE(use_curl_pkg)) {
     return(tryCatch(
       {
         h <- curl::new_handle(
@@ -164,7 +167,12 @@ probe_http_head <- function(url,
         status <- suppressWarnings(
           system2(
             command = "curl",
-            args = c("-fsSLI", "--max-time", as.character(timeout), "-A", user_agent, url),
+            args = c(
+              "-fsSLI",
+              "--max-time", shQuote(as.character(timeout)),
+              "-A", shQuote(user_agent),
+              shQuote(url)
+            ),
             stdout = FALSE,
             stderr = FALSE
           )
@@ -309,8 +317,10 @@ package_setup <- function(installed_fn = function() rownames(utils::installed.pa
   ua <- build_p3m_user_agent()
   call_probe <- function(url) {
     fmls <- names(formals(probe_url_fn))
-    if ("user_agent" %in% fmls || "..." %in% fmls || length(fmls) >= 2L) {
+    if ("user_agent" %in% fmls || "..." %in% fmls) {
       isTRUE(probe_url_fn(url, user_agent = ua))
+    } else if (length(fmls) >= 2L) {
+      isTRUE(probe_url_fn(url, ua))
     } else {
       isTRUE(probe_url_fn(url))
     }

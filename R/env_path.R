@@ -237,10 +237,13 @@ verify_tools_on_path <- function(env_bin,
   }
 
   wget_in_env <- TRUE
-  if ("wget" %in% tools && nzchar(resolved[["wget"]]) && !is_in_env_bin(resolved[["wget"]])) {
-    if (!isTRUE(file_exists_fn(file.path(env_bin, "wget")))) {
-      wget_in_env <- FALSE
-      missing <- unique(c(missing, "wget"))
+  if ("wget" %in% tools) {
+    wget_resolved <- resolved[["wget"]]
+    if (!nzchar(wget_resolved) || !is_in_env_bin(wget_resolved)) {
+      wget_in_env <- isTRUE(file_exists_fn(file.path(env_bin, "wget")))
+      if (!wget_in_env) {
+        missing <- unique(c(missing, "wget"))
+      }
     }
   }
 
