@@ -301,7 +301,13 @@ jobs:
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y r-rig
           sudo rig add 4.6
-          sudo rig default 4.6
+          R_VER="$(rig ls --plain | awk '/^4\.6/{print $1; exit}')"
+          test -n "${R_VER}"
+          sudo rig default "${R_VER}"
+          R_USER_LIB="$(Rscript --no-save --no-restore -e 'cat(Sys.getenv("R_LIBS_USER"))')"
+          if [[ -n "${R_USER_LIB}" ]]; then
+            mkdir -p "${R_USER_LIB}"
+          fi
           Rscript --version
 
       - name: Copy repo into WSL2 ext4 (/tmp/pkg) & install Biol4315setup

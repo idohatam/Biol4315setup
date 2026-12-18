@@ -59,10 +59,12 @@ conda_whats_installed <- function(prefix = NULL,
                                   env_name = "biol4315",
                                   renviron_path = NULL,
                                   update_shell_rc = TRUE) {
+  assert_supported_os()
   platform <- resolve_platform()
   log_platform_info(platform)
 
   conda_info <- find_conda_prefix(prefix = prefix)
+  warn_if_wsl_mnt_prefix(prefix = conda_info$prefix, wsl_info = platform$wsl)
   if (isTRUE(conda_info$found)) {
     message(
       sprintf(
@@ -117,15 +119,12 @@ conda_whats_installed <- function(prefix = NULL,
   }
 
   message("Checking and installing required R packages...")
-  r_pkg_res <- package_setup()
+  r_pkg_res <- package_setup(
+    sysname = platform$sysname,
+    machine = platform$machine
+  )
   if (!isTRUE(r_pkg_res$ok)) {
-    warning(
-      sprintf(
-        "One or more required R packages failed to install: %s",
-        paste(r_pkg_res$all_failed, collapse = ", ")
-      ),
-      call. = FALSE
-    )
+    warning(r_pkg_res$message, call. = FALSE)
   }
 
   overall_ok <- isTRUE(conda_res$ok) &&
