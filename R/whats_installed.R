@@ -25,20 +25,45 @@
 #' @return A named list summarizing the workflow with elements:
 #' \describe{
 #'   \item{`ok`}{Logical scalar indicating whether every stage succeeded.}
-#'   \item{`platform`}{Platform metadata list (`sysname`, `machine`, `os`, `subdir`, `installer_url`, `path_order`, `default_shell`).}
+#'   \item{`platform`}{Platform metadata list (`sysname`, `machine`, `os`,
+#'     `subdir`, `installer_url`, `path_order`, `default_shell`, and `wsl`,
+#'     where `wsl` contains `is_wsl`, `wsl_version`, and `distro`).}
 #'   \item{`conda`}{Conda detection or Miniforge3 installation step result.}
 #'   \item{`env`}{Dedicated Conda environment and CLI tool setup step result.}
-#'   \item{`path`}{Persistent `.Renviron`, live session `PATH`, and `Sys.which()` verification result.}
-#'   \item{`shell_init`}{Interactive shell `conda init` step result (or skipped status).}
-#'   \item{`r_packages`}{CRAN, Bioconductor, and GitHub R package installation result.}
+#'   \item{`path`}{Persistent `.Renviron`, live session `PATH`, and
+#'     `Sys.which()` verification result.}
+#'   \item{`shell_init`}{Interactive shell `conda init` step result (or skipped
+#'     status).}
+#'   \item{`r_packages`}{CRAN, Bioconductor, and GitHub R package installation
+#'     result.}
 #' }
 #'
 #' @details
-#' Supports macOS on both Apple Silicon (`osx-arm64`) and Intel (`osx-x86_64`).
-#' Critical failures during platform resolution, Miniforge3 installation, or
-#' Conda environment creation raise informative errors via `stop()`. Partial
-#' R package installation failures emit warnings and set `ok = FALSE` in the
-#' returned summary list.
+#' Supports macOS on Apple Silicon (`osx-arm64`) and Intel (`osx-x86_64`),
+#' Linux (`linux-64`, `linux-aarch64`), and Windows via WSL2 Ubuntu
+#' (`sysname == "Linux"`). Native Windows R sessions
+#' (`Sys.info()[["sysname"]] == "Windows"`) fail fast with an informative error
+#' directing users to WSL2 Ubuntu because Bioconda does not distribute `win-64`
+#' binaries.
+#'
+#' The `.Renviron` `PATH` update uses an idempotent managed marker block and an
+#' OS-aware ordering policy: `<env_bin>` and `<prefix>/condabin` are prepended
+#' on macOS and appended on Linux/WSL2 so Conda toolchains do not shadow system
+#' libraries during Linux R source compilation. `LD_LIBRARY_PATH` is never set.
+#'
+#' On supported Ubuntu releases (`resolute` and `noble` on `x86_64` and
+#' `aarch64`; `jammy` on `x86_64`), the R package installer runs a 5-second
+#' HTTP HEAD probe against Posit Package Manager (`p3m.dev`) to enable binary
+#' CRAN and `BioC_mirror` repositories when no custom mirror is configured,
+#' falling back to `https://cloud.r-project.org` if unavailable. All modified
+#' R `options()` are restored on exit.
+#'
+#' Under WSL, non-blocking warnings are emitted if WSL1 is detected or if the
+#' target Conda `prefix` points to a Windows NTFS mount (`/mnt/*`). Critical
+#' failures during OS verification, platform resolution, Miniforge3
+#' installation, or Conda environment creation raise errors via `stop()`.
+#' Partial R package, `PATH`, or shell initialization issues emit warnings and
+#' set `ok = FALSE` in the returned summary list.
 #'
 #' @examples
 #' \dontrun{

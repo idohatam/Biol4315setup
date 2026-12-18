@@ -33,14 +33,14 @@ default_download_file <- function(url, destfile) {
 #'
 #' @param prefix Character scalar target Conda installation prefix. Must not
 #'   contain whitespace.
-#' @param platform Platform metadata list returned by [resolve_platform()].
+#' @param platform Platform metadata list returned by `resolve_platform()`.
 #' @param download_fn Optional download function with signature
 #'   `function(url, destfile)`.
-#' @param runner Optional subprocess runner injected into [run_cmd()].
+#' @param runner Optional subprocess runner injected into `run_cmd()`.
 #' @param file_exists_fn Function used to check file existence (default:
 #'   `file.exists`).
 #' @param is_executable_fn Function used to check executable permissions
-#'   (default: [is_executable_file()]).
+#'   (default: `is_executable_file()`).
 #'
 #' @return A structured step result list with elements `ok`, `status`, `prefix`,
 #'   `conda_bin`, `mamba_bin`, `installed`, `reused`, and `message`.

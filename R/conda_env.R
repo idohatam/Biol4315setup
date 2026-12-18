@@ -71,12 +71,12 @@ parse_conda_list_packages <- function(output) {
 #' @param env_name Character scalar name of the dedicated Conda environment
 #'   (default: `"biol4315"`).
 #' @param tools Character vector of required Conda packages (default:
-#'   [course_conda_tools()]).
-#' @param runner Optional subprocess runner injected into [run_cmd()].
+#'   `course_conda_tools()`).
+#' @param runner Optional subprocess runner injected into `run_cmd()`.
 #' @param dir_exists_fn Function used to check directory existence (default:
 #'   `dir.exists`).
 #' @param is_executable_fn Function used to check executable permissions
-#'   (default: [is_executable_file()]).
+#'   (default: `is_executable_file()`).
 #'
 #' @return A structured step result list with elements `ok`, `status`,
 #'   `env_name`, `env_path`, `env_bin`, `condarc`, `installed`,
