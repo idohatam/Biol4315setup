@@ -8,7 +8,9 @@ conda_whats_installed(
   prefix = NULL,
   env_name = "biol4315",
   renviron_path = NULL,
-  update_shell_rc = TRUE
+  update_shell_rc = TRUE,
+  ncpus = NULL,
+  show_progress = TRUE
 )
 }
 \arguments{
@@ -28,6 +30,31 @@ or \verb{~/.Renviron}.}
 \item{update_shell_rc}{Logical scalar indicating whether to run
 \verb{<prefix>/bin/conda init <shell>} to configure interactive terminal shells
 (default: \code{TRUE}). Set to \code{FALSE} to leave shell rc files untouched.}
+
+\item{ncpus}{Optional positive integer scalar controlling the \code{Ncpus}
+parallelism level used during CRAN and Bioconductor package installation.
+When \code{NULL} (default), preserves any pre-configured \code{getOption("Ncpus")},
+or automatically chooses a bounded worker count
+\code{max(1L, min(cpu_cap, mem_cap, 4L))} where \code{cpu_cap} uses physical/cgroup
+CPU cores minus 1-core headroom (\code{max(1L, effective_cores - 1L)}),
+\code{mem_cap} uses available system/cgroup RAM reserving 2 GiB for the OS/IDE
+plus 2 GiB per worker (\code{max(1L, floor((mem_gb - 2) / 2))}), and \code{4L} is
+the global ceiling. If parallel \code{MAKEFLAGS} or Makevars
+(\code{R_MAKEVARS_USER} / \verb{~/.R/Makevars}) \code{-j} flags (\code{-j > 1} or bare \code{-j})
+are active, \code{Ncpus} is clamped to \code{1L} to prevent nested parallel
+compilation. Pass \code{1L} for unconditional sequential troubleshooting mode.
+Explicit values above the safe hardware limit (or when parallel
+\code{MAKEFLAGS} \code{-j} is active) are capped with an explanatory message.
+\code{options(Ncpus)} is restored on exit alongside all other modified R
+options.}
+
+\item{show_progress}{Logical scalar indicating whether to emit two-tier
+plain-newline progress output via \code{message()} (default: \code{TRUE}): coarse
+\verb{[Step 1/6]}--\verb{[Step 6/6]} stage banners, counted missing/total package
+notices, upfront long-running notices, and elapsed-time summaries, with
+zero carriage returns (\verb{\\r}) or ANSI escape sequences. Setting \code{FALSE}
+suppresses informational progress messages without altering the returned
+report or suppressing warnings or errors.}
 }
 \value{
 A named list summarizing the workflow with elements:
@@ -71,9 +98,22 @@ libraries during Linux R source compilation. \code{LD_LIBRARY_PATH} is never set
 On supported Ubuntu releases (\code{resolute} and \code{noble} on \code{x86_64} and
 \code{aarch64}; \code{jammy} on \code{x86_64}), the R package installer runs a 5-second
 HTTP HEAD probe against Posit Package Manager (\code{p3m.dev}) to enable binary
-CRAN and \code{BioC_mirror} repositories when no custom mirror is configured,
-falling back to \verb{https://cloud.r-project.org} if unavailable. All modified
-R \code{options()} are restored on exit.
+CRAN and \code{BioC_mirror} repositories when packages are missing and no custom
+mirror is configured, falling back to \verb{https://cloud.r-project.org} if
+unavailable. When all required R packages are already installed, the
+\code{p3m.dev} HTTP HEAD probe is skipped entirely. CRAN and Bioconductor
+installations use bounded \code{options(Ncpus = ...)} parallelism controlled by
+\code{ncpus}, GitHub \code{compgenomr/compGenomRData} is installed with
+\code{upgrade = "never"} and \code{build = FALSE} (bypassing \verb{R CMD build} tarball
+re-compression), and all modified R \code{options()} (including \code{Ncpus},
+\code{timeout}, \code{repos}, \code{BioC_mirror}, and \code{HTTPUserAgent}) are restored via
+\code{on.exit()}.
+
+When \code{show_progress = TRUE}, progress is emitted as plain-newline
+\code{message()} output (\verb{[Step 1/6]}--\verb{[Step 6/6]} stage banners, counted
+package notices, and elapsed-time summaries) with zero carriage returns
+(\verb{\\r}) or ANSI escape sequences so logs stay readable in RStudio, Positron,
+terminals, and CI.
 
 Under WSL, non-blocking warnings are emitted if WSL1 is detected or if the
 target Conda \code{prefix} points to a Windows NTFS mount (\verb{/mnt/*}). Critical
@@ -87,6 +127,12 @@ set \code{ok = FALSE} in the returned summary list.
   # Run the full setup workflow with default user paths
   report <- conda_whats_installed()
   report$ok
+
+  # Run sequentially for deterministic troubleshooting or low-RAM laptops
+  report <- conda_whats_installed(ncpus = 1L)
+
+  # Silence informational progress banners while keeping warnings and errors
+  report <- conda_whats_installed(show_progress = FALSE)
 
   # Run in an isolated prefix without modifying shell rc files
   report <- conda_whats_installed(
