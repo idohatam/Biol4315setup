@@ -130,7 +130,9 @@ The package provides a single exported function, `conda_whats_installed()`, whic
 3. **Creates the dedicated `biol4315` Conda environment**: installs the 5 core CLI tools (`hisat2`, `samtools`, `bowtie2`, `bwa`, `wget`) using `--override-channels -c conda-forge -c bioconda` and writes an environment-local `.condarc` (`channel_priority: strict`).
 4. **Persists `PATH` for RStudio/Positron**: writes an idempotent managed block to `~/.Renviron` (prepending on macOS and appending on Linux/WSL2 so Conda toolchains do not interfere with Linux R package compilation; `LD_LIBRARY_PATH` is never set) and updates the active R session `PATH` immediately.
 5. **Initializes your terminal shell**: runs `conda init` for `zsh` (macOS) or `bash` (Linux/WSL2) when `update_shell_rc = TRUE` so `conda activate biol4315` works in new terminals.
-6. **Installs course R packages**: installs missing CRAN, Bioconductor, and GitHub (`compgenomr/compGenomRData`) packages. On supported Ubuntu releases, automatically probes Posit Package Manager (`p3m.dev`) for precompiled binary CRAN and Bioconductor packages (falling back to `https://cloud.r-project.org` if unreachable).
+6. **Installs course R packages**: installs missing CRAN and Bioconductor packages using bounded `options(Ncpus = ...)` parallel workers (up to `4L`, automatically respecting CPU/cgroup/RAM limits and `MAKEFLAGS`), and installs GitHub `compgenomr/compGenomRData` with `build = FALSE` (bypassing tarball re-compression). On supported Ubuntu releases, automatically probes Posit Package Manager (`p3m.dev`) for precompiled binary CRAN and Bioconductor packages when packages are missing (skipping the probe when all required R packages are already installed, and falling back to `https://cloud.r-project.org` if unreachable).
+
+During execution, `conda_whats_installed()` prints plain-newline progress notices via `message()` (`[Step 1/6]`–`[Step 6/6]` stage banners, counted package summaries, and elapsed-time notices such as `done in XX.Xs`, with zero carriage returns or ANSI escape codes). Pass `show_progress = FALSE` to silence informational progress notices while keeping warnings and errors intact.
 
 The setup is **idempotent**: if interrupted, re-running `conda_whats_installed()` resumes cleanly without duplicating `.Renviron` lines or reinstalling completed tools and packages.
 
@@ -151,9 +153,14 @@ report <- conda_whats_installed(
   prefix = NULL,          # Explicit Conda root prefix (default: probe ~/miniforge3, etc.)
   env_name = "biol4315",  # Dedicated Conda environment name
   renviron_path = NULL,   # Override target .Renviron path (default: R_ENVIRON_USER or ~/.Renviron)
-  update_shell_rc = TRUE  # Set FALSE to skip `conda init` shell rc edits
+  update_shell_rc = TRUE, # Set FALSE to skip `conda init` shell rc edits
+  ncpus = NULL,           # Bounded parallel workers for R package installs (NULL = auto <= 4L; 1L = sequential)
+  show_progress = TRUE    # Emit [Step 1/6]-[Step 6/6] plain-newline progress & elapsed-time notices via message()
 )
 ```
+
+- **`ncpus = NULL`**: preserves any pre-configured `getOption("Ncpus")`, or automatically selects a bounded worker count (`<= 4L`) based on available CPU/cgroup cores (leaving 1 core headroom), system/cgroup RAM (reserving 2 GiB + 2 GiB/worker), and active `MAKEFLAGS`/Makevars `-j` settings. Pass `ncpus = 1L` for unconditional sequential installs; all modified R `options()` (including `Ncpus`) are restored on exit.
+- **`show_progress = TRUE`**: controls plain-newline `[Step 1/6]`–`[Step 6/6]` stage banners, counted package notices, and elapsed-time summaries emitted via `message()`. Setting `show_progress = FALSE` silences informational progress notices without suppressing warnings or errors or changing the returned `report`.
 
 It returns a structured named list containing:
 - `report$ok`: single logical summary (`TRUE` when every stage succeeded).
@@ -174,6 +181,7 @@ It returns a structured named list containing:
 - **WSL2 `/mnt/c/...` warning:** If you see a warning that your Conda prefix targets a Windows NTFS mount (`/mnt/...`), re-run setup using a Linux `ext4` path such as `prefix = "~/miniforge3"`.
 - **WSL1 warning:** If WSL1 is detected, upgrade your distro from PowerShell with `wsl --set-version Ubuntu-24.04 2`.
 - **Linux / WSL2 R package compilation failure:** Ensure you ran the full Ubuntu `sudo apt-get install` prerequisite command above and re-run `conda_whats_installed()`; `report$r_packages$all_failed` lists any packages that still need attention.
+- **Debugging failed source builds or running on low-RAM laptops:** Run `conda_whats_installed(ncpus = 1L)` to force deterministic single-threaded CRAN/Bioconductor installation output and reduce peak compilation memory usage.
 
 ---
 
