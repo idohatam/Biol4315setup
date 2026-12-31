@@ -17,6 +17,7 @@ Roxygen: list(markdown = TRUE)
 Imports:
     BiocManager,
     curl,
+    parallel,
     remotes,
     stats,
     utils

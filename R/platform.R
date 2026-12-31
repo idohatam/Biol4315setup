@@ -317,24 +317,30 @@ resolve_platform <- function(sysname = Sys.info()[["sysname"]],
 #'
 #' @param platform A platform metadata list returned by `resolve_platform()`.
 #' @param wsl_info Optional WSL metadata list (default: `platform$wsl`).
+#' @param show_progress Logical scalar controlling informational `message()`
+#'   output (default: `TRUE`). Warnings are always emitted.
 #'
 #' @return Invisibly returns `platform`.
 #'
 #' @keywords internal
 #' @noRd
-log_platform_info <- function(platform, wsl_info = platform$wsl) {
-  message(
+log_platform_info <- function(platform, wsl_info = platform$wsl, show_progress = TRUE) {
+  emit_progress_notice(
     sprintf(
       "Detected platform: sysname = %s, machine = %s (Conda subdir: %s)",
       platform$sysname,
       platform$machine,
       platform$subdir
-    )
+    ),
+    show_progress = show_progress
   )
   if (identical(platform$sysname, "Darwin") && identical(platform$machine, "x86_64")) {
-    message(
-      "Note: R is running as x86_64 on macOS. If you are on Apple Silicon, ",
-      "this indicates an Intel/Rosetta R build; osx-x86_64 tools will be installed."
+    emit_progress_notice(
+      paste0(
+        "Note: R is running as x86_64 on macOS. If you are on Apple Silicon, ",
+        "this indicates an Intel/Rosetta R build; osx-x86_64 tools will be installed."
+      ),
+      show_progress = show_progress
     )
   }
   if (is.list(wsl_info) && isTRUE(wsl_info$is_wsl)) {
@@ -348,7 +354,10 @@ log_platform_info <- function(platform, wsl_info = platform$wsl) {
     } else {
       "WSL"
     }
-    message(sprintf("Detected %s (%s); running Linux setup workflow.", ver_label, distro_label))
+    emit_progress_notice(
+      sprintf("Detected %s (%s); running Linux setup workflow.", ver_label, distro_label),
+      show_progress = show_progress
+    )
     if (identical(wsl_info$wsl_version, "1")) {
       distro_arg <- if (!is.null(wsl_info$distro) && !is.na(wsl_info$distro) && nzchar(wsl_info$distro)) {
         wsl_info$distro

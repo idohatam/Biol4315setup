@@ -77,6 +77,8 @@ parse_conda_list_packages <- function(output) {
 #'   `dir.exists`).
 #' @param is_executable_fn Function used to check executable permissions
 #'   (default: `is_executable_file()`).
+#' @param show_progress Logical scalar controlling progress `message()` notices
+#'   (default: `TRUE`).
 #'
 #' @return A structured step result list with elements `ok`, `status`,
 #'   `env_name`, `env_path`, `env_bin`, `condarc`, `installed`,
@@ -89,7 +91,8 @@ setup_conda_env <- function(conda_info,
                             tools = course_conda_tools(),
                             runner = NULL,
                             dir_exists_fn = dir.exists,
-                            is_executable_fn = is_executable_file) {
+                            is_executable_fn = is_executable_file,
+                            show_progress = TRUE) {
   if (!is.character(env_name) || length(env_name) != 1L || is.na(env_name) ||
       !nzchar(env_name) || grepl("[[:space:]/\\\\]", env_name)) {
     stop(
@@ -112,15 +115,20 @@ setup_conda_env <- function(conda_info,
   env_exists <- isTRUE(dir_exists_fn(file.path(env_path, "conda-meta")))
   installed <- character()
   already_installed <- character()
+  n_total_tools <- length(tools)
 
   if (!env_exists) {
-    message(
+    t_env <- proc.time()[["elapsed"]]
+    emit_progress_notice(
       sprintf(
-        "Creating Conda environment '%s' at '%s' with tools: %s",
+        "Creating Conda environment '%s' at '%s' with %d/%d Bioconda CLI tools (%s); this may take a few minutes...",
         env_name,
         env_path,
+        n_total_tools,
+        n_total_tools,
         paste(tools, collapse = ", ")
-      )
+      ),
+      show_progress = show_progress
     )
     res <- run_cmd(
       command = solver_bin,
@@ -147,6 +155,16 @@ setup_conda_env <- function(conda_info,
     condarc_path <- write_env_condarc(env_path)
     installed <- tools
     status <- "created"
+    emit_progress_notice(
+      sprintf(
+        "Created Conda environment '%s' (%d/%d Bioconda CLI tools ready; done in %s).",
+        env_name,
+        n_total_tools,
+        n_total_tools,
+        format_elapsed(proc.time()[["elapsed"]] - t_env)
+      ),
+      show_progress = show_progress
+    )
   } else {
     list_res <- run_cmd(
       command = conda_bin,
@@ -172,12 +190,16 @@ setup_conda_env <- function(conda_info,
     condarc_path <- write_env_condarc(env_path)
 
     if (length(missing_tools) > 0L) {
-      message(
+      t_inst <- proc.time()[["elapsed"]]
+      emit_progress_notice(
         sprintf(
-          "Installing missing tools into '%s': %s",
+          "Installing %d/%d missing Bioconda CLI tool(s) into '%s' (%s); this may take a few minutes...",
+          length(missing_tools),
+          n_total_tools,
           env_path,
           paste(missing_tools, collapse = ", ")
-        )
+        ),
+        show_progress = show_progress
       )
       res <- run_cmd(
         command = solver_bin,
@@ -203,8 +225,26 @@ setup_conda_env <- function(conda_info,
       }
       installed <- missing_tools
       status <- "updated"
+      emit_progress_notice(
+        sprintf(
+          "Installed %d missing Bioconda CLI tool(s) (%d/%d tools ready; done in %s).",
+          length(missing_tools),
+          n_total_tools,
+          n_total_tools,
+          format_elapsed(proc.time()[["elapsed"]] - t_inst)
+        ),
+        show_progress = show_progress
+      )
     } else {
-      message(sprintf("All required Conda tools are already installed in '%s'.", env_path))
+      emit_progress_notice(
+        sprintf(
+          "%d/%d Bioconda CLI tools already installed in '%s'.",
+          n_total_tools,
+          n_total_tools,
+          env_path
+        ),
+        show_progress = show_progress
+      )
       status <- "already_installed"
     }
   }
