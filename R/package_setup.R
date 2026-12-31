@@ -256,12 +256,18 @@ resolve_cran_repos <- function(repos = getOption("repos"),
 
 #' Install Required BIOL 4315 R Packages from CRAN, Bioconductor, and GitHub
 #'
-#' Checks installed packages once per stage, configures Ubuntu `p3m.dev` binary
-#' mirrors when reachable on supported Ubuntu releases, installs only missing
-#' CRAN, Bioconductor, and GitHub (`compgenomr/compGenomRData`) packages,
-#' restores all modified R `options()` via `on.exit()`, and returns a
-#' structured status report detailing already-installed, newly-installed, and
-#' failed packages.
+#' Checks installed packages once per stage, skips Posit Package Manager
+#' (`p3m.dev`) HTTP HEAD probes when all required packages are already
+#' installed, configures Ubuntu `p3m.dev` binary CRAN and `BioC_mirror`
+#' repositories when reachable on supported Ubuntu releases, installs only
+#' missing CRAN and Bioconductor packages with bounded `options(Ncpus = ...)`
+#' parallelism (via `resolve_ncpus()`) and an 1800-second download timeout
+#' floor, installs GitHub `compgenomr/compGenomRData` with `upgrade = "never"`
+#' and `build = FALSE` (bypassing `R CMD build` tarball re-compression), emits
+#' plain-newline `message()` progress notices when `show_progress = TRUE`,
+#' restores all modified R `options()` (including `Ncpus` and `timeout`) via
+#' `on.exit()`, and returns a structured status report detailing
+#' already-installed, newly-installed, and failed packages.
 #'
 #' @param installed_fn Function returning a character vector of currently
 #'   installed package names (default: `rownames(utils::installed.packages())`).

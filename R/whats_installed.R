@@ -24,17 +24,26 @@
 #' @param ncpus Optional positive integer scalar controlling the `Ncpus`
 #'   parallelism level used during CRAN and Bioconductor package installation.
 #'   When `NULL` (default), preserves any pre-configured `getOption("Ncpus")`,
-#'   or automatically chooses a safe bounded worker count (at most `4L`,
-#'   respecting physical/cgroup CPU cores with 1-core headroom, available
-#'   system/cgroup RAM, and `MAKEFLAGS`/Makevars `-j` settings). Pass `1L` for
-#'   unconditional single-threaded troubleshooting mode. Values above the safe
-#'   hardware limit (or when parallel `MAKEFLAGS` `-j` is active) are capped
-#'   with an explanatory message.
-#' @param show_progress Logical scalar indicating whether to emit plain-newline
-#'   step banners (`[Step 1/6]`--`[Step 6/6]`), counted package notices, and
-#'   elapsed-time summaries via `message()` (default: `TRUE`). Setting `FALSE`
-#'   suppresses informational progress messages without suppressing warnings or
-#'   errors or changing the returned report.
+#'   or automatically chooses a bounded worker count
+#'   `max(1L, min(cpu_cap, mem_cap, 4L))` where `cpu_cap` uses physical/cgroup
+#'   CPU cores minus 1-core headroom (`max(1L, effective_cores - 1L)`),
+#'   `mem_cap` uses available system/cgroup RAM reserving 2 GiB for the OS/IDE
+#'   plus 2 GiB per worker (`max(1L, floor((mem_gb - 2) / 2))`), and `4L` is
+#'   the global ceiling. If parallel `MAKEFLAGS` or Makevars
+#'   (`R_MAKEVARS_USER` / `~/.R/Makevars`) `-j` flags (`-j > 1` or bare `-j`)
+#'   are active, `Ncpus` is clamped to `1L` to prevent nested parallel
+#'   compilation. Pass `1L` for unconditional sequential troubleshooting mode.
+#'   Explicit values above the safe hardware limit (or when parallel
+#'   `MAKEFLAGS` `-j` is active) are capped with an explanatory message.
+#'   `options(Ncpus)` is restored on exit alongside all other modified R
+#'   options.
+#' @param show_progress Logical scalar indicating whether to emit two-tier
+#'   plain-newline progress output via `message()` (default: `TRUE`): coarse
+#'   `[Step 1/6]`--`[Step 6/6]` stage banners, counted missing/total package
+#'   notices, upfront long-running notices, and elapsed-time summaries, with
+#'   zero carriage returns (`\r`) or ANSI escape sequences. Setting `FALSE`
+#'   suppresses informational progress messages without altering the returned
+#'   report or suppressing warnings or errors.
 #'
 #' @return A named list summarizing the workflow with elements:
 #' \describe{
@@ -70,9 +79,20 @@
 #' HTTP HEAD probe against Posit Package Manager (`p3m.dev`) to enable binary
 #' CRAN and `BioC_mirror` repositories when packages are missing and no custom
 #' mirror is configured, falling back to `https://cloud.r-project.org` if
-#' unavailable. R package installation uses bounded `options(Ncpus = ...)`
-#' parallelism controlled by `ncpus`, and all modified R `options()` are
-#' restored on exit.
+#' unavailable. When all required R packages are already installed, the
+#' `p3m.dev` HTTP HEAD probe is skipped entirely. CRAN and Bioconductor
+#' installations use bounded `options(Ncpus = ...)` parallelism controlled by
+#' `ncpus`, GitHub `compgenomr/compGenomRData` is installed with
+#' `upgrade = "never"` and `build = FALSE` (bypassing `R CMD build` tarball
+#' re-compression), and all modified R `options()` (including `Ncpus`,
+#' `timeout`, `repos`, `BioC_mirror`, and `HTTPUserAgent`) are restored via
+#' `on.exit()`.
+#'
+#' When `show_progress = TRUE`, progress is emitted as plain-newline
+#' `message()` output (`[Step 1/6]`--`[Step 6/6]` stage banners, counted
+#' package notices, and elapsed-time summaries) with zero carriage returns
+#' (`\r`) or ANSI escape sequences so logs stay readable in RStudio, Positron,
+#' terminals, and CI.
 #'
 #' Under WSL, non-blocking warnings are emitted if WSL1 is detected or if the
 #' target Conda `prefix` points to a Windows NTFS mount (`/mnt/*`). Critical
@@ -86,6 +106,12 @@
 #'   # Run the full setup workflow with default user paths
 #'   report <- conda_whats_installed()
 #'   report$ok
+#'
+#'   # Run sequentially for deterministic troubleshooting or low-RAM laptops
+#'   report <- conda_whats_installed(ncpus = 1L)
+#'
+#'   # Silence informational progress banners while keeping warnings and errors
+#'   report <- conda_whats_installed(show_progress = FALSE)
 #'
 #'   # Run in an isolated prefix without modifying shell rc files
 #'   report <- conda_whats_installed(

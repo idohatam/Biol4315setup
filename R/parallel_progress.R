@@ -450,7 +450,11 @@ detect_available_mem_gb <- function(sysname = Sys.info()[["sysname"]],
 #' Resolve Safe `Ncpus` Value for R Package Installation
 #'
 #' Applies deterministic CPU, Linux cgroup, RAM, `MAKEFLAGS`/Makevars `-j`, and
-#' global ceiling (`4L`) safety bounds for `options(Ncpus = ...)`.
+#' global ceiling (`4L`) safety bounds for `options(Ncpus = ...)`:
+#' `max(1L, min(cpu_cap, mem_cap, 4L))`, where `cpu_cap` reserves 1 core of
+#' headroom (`max(1L, effective_cores - 1L)`) and `mem_cap` reserves 2 GiB for
+#' the OS/IDE plus 2 GiB per worker (`max(1L, floor((mem_gb - 2) / 2))`). When
+#' `ncpus = NULL`, preserves any valid pre-configured `getOption("Ncpus")`.
 #'
 #' @param ncpus Optional positive integer scalar override (`NULL` for automatic
 #'   resolution; `1L` for unconditional sequential troubleshooting mode).
