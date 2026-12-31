@@ -270,6 +270,8 @@ verify_tools_on_path <- function(env_bin,
 #'   `Sys.which`).
 #' @param file_exists_fn Function used to check file existence in `env_bin`
 #'   (default: `file.exists`).
+#' @param show_progress Logical scalar controlling progress `message()` notices
+#'   (default: `TRUE`).
 #'
 #' @return A structured step result list.
 #'
@@ -281,7 +283,8 @@ configure_env_path <- function(env_bin,
                                sysname = Sys.info()[["sysname"]],
                                tools = course_conda_tools(),
                                which_fn = Sys.which,
-                               file_exists_fn = file.exists) {
+                               file_exists_fn = file.exists,
+                               show_progress = TRUE) {
   renv_res <- update_renviron_path(
     env_bin = env_bin,
     condabin = condabin,
@@ -313,6 +316,10 @@ configure_env_path <- function(env_bin,
     )
   }
 
+  if (ok) {
+    emit_progress_notice(msg, show_progress = show_progress)
+  }
+
   list(
     ok = ok,
     status = if (ok) "configured" else "incomplete",
@@ -340,6 +347,8 @@ configure_env_path <- function(env_bin,
 #' @param sysname Character scalar operating system name.
 #' @param shell_env Character scalar shell path (default: `Sys.getenv("SHELL", "")`).
 #' @param runner Optional subprocess runner injected into `run_cmd()`.
+#' @param show_progress Logical scalar controlling progress `message()` notices
+#'   (default: `TRUE`).
 #'
 #' @return A structured step result list with elements `ok`, `status`, `shell`,
 #'   and `message`.
@@ -351,7 +360,8 @@ init_conda_shell <- function(conda_bin,
                              update_shell_rc = TRUE,
                              sysname = Sys.info()[["sysname"]],
                              shell_env = Sys.getenv("SHELL", ""),
-                             runner = NULL) {
+                             runner = NULL,
+                             show_progress = TRUE) {
   if (!isTRUE(update_shell_rc)) {
     return(list(
       ok = TRUE,
@@ -375,7 +385,11 @@ init_conda_shell <- function(conda_bin,
     "bash"
   }
 
-  message(sprintf("Initializing Conda shell integration for '%s'...", shell_name))
+  t_sh <- proc.time()[["elapsed"]]
+  emit_progress_notice(
+    sprintf("Initializing Conda shell integration for '%s'...", shell_name),
+    show_progress = show_progress
+  )
   res <- run_cmd(
     command = conda_bin,
     args = c("init", shell_name),
@@ -384,6 +398,14 @@ init_conda_shell <- function(conda_bin,
   )
 
   if (isTRUE(res$ok)) {
+    emit_progress_notice(
+      sprintf(
+        "Initialized Conda shell integration for '%s' (done in %s).",
+        shell_name,
+        format_elapsed(proc.time()[["elapsed"]] - t_sh)
+      ),
+      show_progress = show_progress
+    )
     list(
       ok = TRUE,
       status = "initialized",

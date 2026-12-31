@@ -41,6 +41,8 @@ default_download_file <- function(url, destfile) {
 #'   `file.exists`).
 #' @param is_executable_fn Function used to check executable permissions
 #'   (default: `is_executable_file()`).
+#' @param show_progress Logical scalar controlling progress `message()` notices
+#'   (default: `TRUE`).
 #'
 #' @return A structured step result list with elements `ok`, `status`, `prefix`,
 #'   `conda_bin`, `mamba_bin`, `installed`, `reused`, and `message`.
@@ -52,7 +54,8 @@ install_miniforge <- function(prefix,
                               download_fn = default_download_file,
                               runner = NULL,
                               file_exists_fn = file.exists,
-                              is_executable_fn = is_executable_file) {
+                              is_executable_fn = is_executable_file,
+                              show_progress = TRUE) {
   if (!is.character(prefix) || length(prefix) != 1L || is.na(prefix) || !nzchar(prefix)) {
     stop("'prefix' must be a single non-empty character string.", call. = FALSE)
   }
@@ -98,7 +101,11 @@ install_miniforge <- function(prefix,
   dest_file <- tempfile(pattern = "Miniforge3-", fileext = ".sh")
   on.exit(unlink(dest_file, force = TRUE), add = TRUE)
 
-  message(sprintf("Downloading Miniforge3 installer (%s)...", platform$subdir))
+  t_dl <- proc.time()[["elapsed"]]
+  emit_progress_notice(
+    sprintf("Downloading Miniforge3 installer (%s); this may take a minute...", platform$subdir),
+    show_progress = show_progress
+  )
   tryCatch(
     download_fn(url = installer_url, destfile = dest_file),
     error = function(e) {
@@ -112,6 +119,10 @@ install_miniforge <- function(prefix,
       )
     }
   )
+  emit_progress_notice(
+    sprintf("Miniforge3 installer download done in %s.", format_elapsed(proc.time()[["elapsed"]] - t_dl)),
+    show_progress = show_progress
+  )
 
   file_size <- if (file.exists(dest_file)) file.info(dest_file)$size else NA_real_
   if (!isTRUE(file_exists_fn(dest_file)) || (!is.na(file_size) && file_size <= 0)) {
@@ -124,7 +135,11 @@ install_miniforge <- function(prefix,
     )
   }
 
-  message(sprintf("Installing Miniforge3 into '%s'...", prefix_expanded))
+  t_inst <- proc.time()[["elapsed"]]
+  emit_progress_notice(
+    sprintf("Installing Miniforge3 into '%s'; this may take a few minutes...", prefix_expanded),
+    show_progress = show_progress
+  )
   res <- run_cmd(
     command = "bash",
     args = c(dest_file, "-b", "-u", "-p", prefix_expanded),
@@ -155,7 +170,14 @@ install_miniforge <- function(prefix,
   }
 
   has_mamba <- isTRUE(is_executable_fn(mamba_bin))
-  message(sprintf("Miniforge3 installed successfully at '%s'.", prefix_expanded))
+  emit_progress_notice(
+    sprintf(
+      "Miniforge3 installed successfully at '%s' (done in %s).",
+      prefix_expanded,
+      format_elapsed(proc.time()[["elapsed"]] - t_inst)
+    ),
+    show_progress = show_progress
+  )
 
   list(
     ok = TRUE,

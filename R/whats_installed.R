@@ -21,6 +21,20 @@
 #' @param update_shell_rc Logical scalar indicating whether to run
 #'   `<prefix>/bin/conda init <shell>` to configure interactive terminal shells
 #'   (default: `TRUE`). Set to `FALSE` to leave shell rc files untouched.
+#' @param ncpus Optional positive integer scalar controlling the `Ncpus`
+#'   parallelism level used during CRAN and Bioconductor package installation.
+#'   When `NULL` (default), preserves any pre-configured `getOption("Ncpus")`,
+#'   or automatically chooses a safe bounded worker count (at most `4L`,
+#'   respecting physical/cgroup CPU cores with 1-core headroom, available
+#'   system/cgroup RAM, and `MAKEFLAGS`/Makevars `-j` settings). Pass `1L` for
+#'   unconditional single-threaded troubleshooting mode. Values above the safe
+#'   hardware limit (or when parallel `MAKEFLAGS` `-j` is active) are capped
+#'   with an explanatory message.
+#' @param show_progress Logical scalar indicating whether to emit plain-newline
+#'   step banners (`[Step 1/6]`--`[Step 6/6]`), counted package notices, and
+#'   elapsed-time summaries via `message()` (default: `TRUE`). Setting `FALSE`
+#'   suppresses informational progress messages without suppressing warnings or
+#'   errors or changing the returned report.
 #'
 #' @return A named list summarizing the workflow with elements:
 #' \describe{
@@ -54,9 +68,11 @@
 #' On supported Ubuntu releases (`resolute` and `noble` on `x86_64` and
 #' `aarch64`; `jammy` on `x86_64`), the R package installer runs a 5-second
 #' HTTP HEAD probe against Posit Package Manager (`p3m.dev`) to enable binary
-#' CRAN and `BioC_mirror` repositories when no custom mirror is configured,
-#' falling back to `https://cloud.r-project.org` if unavailable. All modified
-#' R `options()` are restored on exit.
+#' CRAN and `BioC_mirror` repositories when packages are missing and no custom
+#' mirror is configured, falling back to `https://cloud.r-project.org` if
+#' unavailable. R package installation uses bounded `options(Ncpus = ...)`
+#' parallelism controlled by `ncpus`, and all modified R `options()` are
+#' restored on exit.
 #'
 #' Under WSL, non-blocking warnings are emitted if WSL1 is detected or if the
 #' target Conda `prefix` points to a Windows NTFS mount (`/mnt/*`). Critical
@@ -83,20 +99,36 @@
 conda_whats_installed <- function(prefix = NULL,
                                   env_name = "biol4315",
                                   renviron_path = NULL,
-                                  update_shell_rc = TRUE) {
+                                  update_shell_rc = TRUE,
+                                  ncpus = NULL,
+                                  show_progress = TRUE) {
   assert_supported_os()
-  platform <- resolve_platform()
-  log_platform_info(platform)
+  validate_show_progress(show_progress)
+  validate_ncpus(ncpus)
 
+  t_total <- proc.time()[["elapsed"]]
+
+  t_step <- proc.time()[["elapsed"]]
+  emit_step_banner(1L, 6L, "Checking operating system and platform...", show_progress = show_progress)
+  platform <- resolve_platform()
+  log_platform_info(platform, show_progress = show_progress)
+  emit_progress_notice(
+    sprintf("Platform check done in %s.", format_elapsed(proc.time()[["elapsed"]] - t_step)),
+    show_progress = show_progress
+  )
+
+  t_step <- proc.time()[["elapsed"]]
+  emit_step_banner(2L, 6L, "Checking Conda / Miniforge3 installation...", show_progress = show_progress)
   conda_info <- find_conda_prefix(prefix = prefix)
   warn_if_wsl_mnt_prefix(prefix = conda_info$prefix, wsl_info = platform$wsl)
   if (isTRUE(conda_info$found)) {
-    message(
+    emit_progress_notice(
       sprintf(
         "Existing Conda installation found at '%s' (source: %s).",
         conda_info$prefix,
         conda_info$source
-      )
+      ),
+      show_progress = show_progress
     )
     conda_res <- list(
       ok = TRUE,
@@ -110,47 +142,106 @@ conda_whats_installed <- function(prefix = NULL,
       message = sprintf("Reusing existing Conda installation at '%s'.", conda_info$prefix)
     )
   } else {
-    message(
+    emit_progress_notice(
       sprintf(
         "No Conda installation found at target prefix '%s'; installing Miniforge3.",
         conda_info$prefix
-      )
+      ),
+      show_progress = show_progress
     )
-    conda_res <- install_miniforge(prefix = conda_info$prefix, platform = platform)
+    conda_res <- install_miniforge(
+      prefix = conda_info$prefix,
+      platform = platform,
+      show_progress = show_progress
+    )
     conda_res$source <- conda_info$source
   }
+  emit_progress_notice(
+    sprintf("Conda setup done in %s.", format_elapsed(proc.time()[["elapsed"]] - t_step)),
+    show_progress = show_progress
+  )
 
-  env_res <- setup_conda_env(conda_info = conda_res, env_name = env_name)
+  t_step <- proc.time()[["elapsed"]]
+  emit_step_banner(
+    3L,
+    6L,
+    sprintf("Setting up Conda environment '%s' and CLI tools...", env_name),
+    show_progress = show_progress
+  )
+  env_res <- setup_conda_env(
+    conda_info = conda_res,
+    env_name = env_name,
+    show_progress = show_progress
+  )
+  emit_progress_notice(
+    sprintf("Conda environment step done in %s.", format_elapsed(proc.time()[["elapsed"]] - t_step)),
+    show_progress = show_progress
+  )
 
+  t_step <- proc.time()[["elapsed"]]
+  emit_step_banner(
+    4L,
+    6L,
+    "Configuring R environment PATH (.Renviron) and session PATH...",
+    show_progress = show_progress
+  )
   condabin <- file.path(conda_res$prefix, "condabin")
   path_res <- configure_env_path(
     env_bin = env_res$env_bin,
     condabin = condabin,
     renviron_path = renviron_path,
-    sysname = platform$sysname
+    sysname = platform$sysname,
+    show_progress = show_progress
   )
   if (!isTRUE(path_res$ok)) {
     warning(path_res$message, call. = FALSE)
   }
+  emit_progress_notice(
+    sprintf("PATH configuration done in %s.", format_elapsed(proc.time()[["elapsed"]] - t_step)),
+    show_progress = show_progress
+  )
 
+  t_step <- proc.time()[["elapsed"]]
+  emit_step_banner(5L, 6L, "Configuring interactive shell integration...", show_progress = show_progress)
   shell_res <- init_conda_shell(
     conda_bin = conda_res$conda_bin,
     prefix = conda_res$prefix,
     update_shell_rc = update_shell_rc,
-    sysname = platform$sysname
+    sysname = platform$sysname,
+    show_progress = show_progress
   )
   if (!isTRUE(shell_res$ok)) {
     warning(shell_res$message, call. = FALSE)
+  } else if (identical(shell_res$status, "skipped")) {
+    emit_progress_notice(shell_res$message, show_progress = show_progress)
   }
+  emit_progress_notice(
+    sprintf("Shell integration step done in %s.", format_elapsed(proc.time()[["elapsed"]] - t_step)),
+    show_progress = show_progress
+  )
 
-  message("Checking and installing required R packages...")
+  t_step <- proc.time()[["elapsed"]]
+  course_pkgs <- course_r_packages()
+  n_total_r_pkgs <- length(course_pkgs$cran) + length(course_pkgs$bioconductor) + length(course_pkgs$github_pkg)
+  emit_step_banner(
+    6L,
+    6L,
+    sprintf("Checking and installing required R packages (%d course packages)...", n_total_r_pkgs),
+    show_progress = show_progress
+  )
   r_pkg_res <- package_setup(
     sysname = platform$sysname,
-    machine = platform$machine
+    machine = platform$machine,
+    ncpus = ncpus,
+    show_progress = show_progress
   )
   if (!isTRUE(r_pkg_res$ok)) {
     warning(r_pkg_res$message, call. = FALSE)
   }
+  emit_progress_notice(
+    sprintf("R package step done in %s.", format_elapsed(proc.time()[["elapsed"]] - t_step)),
+    show_progress = show_progress
+  )
 
   overall_ok <- isTRUE(conda_res$ok) &&
     isTRUE(env_res$ok) &&
@@ -158,10 +249,17 @@ conda_whats_installed <- function(prefix = NULL,
     isTRUE(shell_res$ok) &&
     isTRUE(r_pkg_res$ok)
 
+  total_elapsed <- format_elapsed(proc.time()[["elapsed"]] - t_total)
   if (overall_ok) {
-    message("BIOL 4315 setup workflow completed successfully.")
+    emit_progress_notice(
+      sprintf("BIOL 4315 setup workflow completed successfully in %s.", total_elapsed),
+      show_progress = show_progress
+    )
   } else {
-    message("BIOL 4315 setup workflow finished with warnings; inspect the returned report.")
+    emit_progress_notice(
+      sprintf("BIOL 4315 setup workflow finished with warnings in %s; inspect the returned report.", total_elapsed),
+      show_progress = show_progress
+    )
   }
 
   list(

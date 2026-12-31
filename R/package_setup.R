@@ -282,6 +282,10 @@ resolve_cran_repos <- function(repos = getOption("repos"),
 #' @param bioc_version_fn Optional function returning the active Bioconductor
 #'   version string (default: `NULL`, which queries `BiocManager::version()`
 #'   after CRAN packages are installed).
+#' @param ncpus Optional positive integer scalar forwarded to `resolve_ncpus()`
+#'   to configure `options(Ncpus = ...)` during installation (default: `NULL`).
+#' @param show_progress Logical scalar controlling progress `message()` notices
+#'   (default: `TRUE`).
 #'
 #' @return A structured step result list with elements `ok`, `status`,
 #'   `already_installed`, `installed`, `failed` (named list of `cran`,
@@ -297,7 +301,11 @@ package_setup <- function(installed_fn = function() rownames(utils::installed.pa
                           machine = Sys.info()[["machine"]],
                           os_release_path = "/etc/os-release",
                           probe_url_fn = probe_http_head,
-                          bioc_version_fn = NULL) {
+                          bioc_version_fn = NULL,
+                          ncpus = NULL,
+                          show_progress = TRUE) {
+  validate_show_progress(show_progress)
+
   old_opts <- options(
     "timeout",
     "install.packages.check.source",
@@ -305,61 +313,16 @@ package_setup <- function(installed_fn = function() rownames(utils::installed.pa
     "update.packages.ask",
     "repos",
     "BioC_mirror",
-    "HTTPUserAgent"
+    "HTTPUserAgent",
+    "Ncpus"
   )
   on.exit(options(old_opts), add = TRUE)
+
+  resolved_ncpus <- resolve_ncpus(ncpus = ncpus, sysname = sysname)
 
   current_timeout <- suppressWarnings(as.numeric(getOption("timeout", 60)))
   if (length(current_timeout) != 1L || is.na(current_timeout)) {
     current_timeout <- 60
-  }
-
-  ua <- build_p3m_user_agent()
-  call_probe <- function(url) {
-    fmls <- names(formals(probe_url_fn))
-    if ("user_agent" %in% fmls || "..." %in% fmls) {
-      isTRUE(probe_url_fn(url, user_agent = ua))
-    } else if (length(fmls) >= 2L) {
-      isTRUE(probe_url_fn(url, ua))
-    } else {
-      isTRUE(probe_url_fn(url))
-    }
-  }
-
-  ubuntu_codename <- if (identical(sysname, "Linux")) {
-    detect_ubuntu_codename(os_release_path = os_release_path)
-  } else {
-    NA_character_
-  }
-  p3m_eligible <- identical(sysname, "Linux") &&
-    is_p3m_supported_ubuntu(codename = ubuntu_codename, machine = machine)
-
-  current_repos <- getOption("repos")
-  cran_default <- "https://cloud.r-project.org"
-  p3m_cran_used <- FALSE
-
-  if (cran_repo_needs_default(current_repos) && isTRUE(p3m_eligible)) {
-    cran_probe_url <- sprintf(
-      "https://p3m.dev/cran/__linux__/%s/latest/src/contrib/PACKAGES",
-      ubuntu_codename
-    )
-    if (call_probe(cran_probe_url)) {
-      cran_default <- sprintf("https://p3m.dev/cran/__linux__/%s/latest", ubuntu_codename)
-      p3m_cran_used <- TRUE
-    }
-  }
-
-  resolved_repos <- resolve_cran_repos(current_repos, default_cran = cran_default)
-
-  if (p3m_cran_used) {
-    options(HTTPUserAgent = ua)
-    message(
-      sprintf(
-        "Using Posit Package Manager binary CRAN repository (%s): %s",
-        ubuntu_codename,
-        cran_default
-      )
-    )
   }
 
   # compGenomRData is ~556 MB and can exceed 600s under GitHub throttling
@@ -368,7 +331,7 @@ package_setup <- function(installed_fn = function() rownames(utils::installed.pa
     install.packages.check.source = "no",
     install.packages.compile.from.source = "never",
     update.packages.ask = FALSE,
-    repos = resolved_repos
+    Ncpus = resolved_ncpus
   )
 
   pkgs <- course_r_packages()
@@ -389,18 +352,90 @@ package_setup <- function(installed_fn = function() rownames(utils::installed.pa
       if (!requireNamespace("remotes", quietly = TRUE)) {
         utils::install.packages("remotes")
       }
-      remotes::install_github(repo, upgrade = "never")
+      remotes::install_github(repo, upgrade = "never", build = FALSE)
     }
   }
 
   installed_now <- as.character(installed_fn())
   already_installed <- intersect(all_required, installed_now)
 
+  missing_cran <- setdiff(cran_pkgs, installed_now)
+  missing_bioc_init <- setdiff(bioc_pkgs, installed_now)
+  missing_github_init <- setdiff(github_pkg, installed_now)
+  any_missing <- length(missing_cran) > 0L ||
+    length(missing_bioc_init) > 0L ||
+    length(missing_github_init) > 0L
+
+  ua <- build_p3m_user_agent()
+  call_probe <- function(url) {
+    fmls <- names(formals(probe_url_fn))
+    if ("user_agent" %in% fmls || "..." %in% fmls) {
+      isTRUE(probe_url_fn(url, user_agent = ua))
+    } else if (length(fmls) >= 2L) {
+      isTRUE(probe_url_fn(url, ua))
+    } else {
+      isTRUE(probe_url_fn(url))
+    }
+  }
+
+  ubuntu_codename <- NA_character_
+  p3m_eligible <- FALSE
+
+  if (any_missing) {
+    ubuntu_codename <- if (identical(sysname, "Linux")) {
+      detect_ubuntu_codename(os_release_path = os_release_path)
+    } else {
+      NA_character_
+    }
+    p3m_eligible <- identical(sysname, "Linux") &&
+      is_p3m_supported_ubuntu(codename = ubuntu_codename, machine = machine)
+
+    current_repos <- getOption("repos")
+    cran_default <- "https://cloud.r-project.org"
+    p3m_cran_used <- FALSE
+
+    if (cran_repo_needs_default(current_repos) && isTRUE(p3m_eligible)) {
+      cran_probe_url <- sprintf(
+        "https://p3m.dev/cran/__linux__/%s/latest/src/contrib/PACKAGES",
+        ubuntu_codename
+      )
+      if (call_probe(cran_probe_url)) {
+        cran_default <- sprintf("https://p3m.dev/cran/__linux__/%s/latest", ubuntu_codename)
+        p3m_cran_used <- TRUE
+      }
+    }
+
+    resolved_repos <- resolve_cran_repos(current_repos, default_cran = cran_default)
+
+    if (p3m_cran_used) {
+      options(HTTPUserAgent = ua)
+      emit_progress_notice(
+        sprintf(
+          "Using Posit Package Manager binary CRAN repository (%s): %s",
+          ubuntu_codename,
+          cran_default
+        ),
+        show_progress = show_progress
+      )
+    }
+
+    options(repos = resolved_repos)
+  }
+
   installed_cran <- character()
   failed_cran <- character()
-  missing_cran <- setdiff(cran_pkgs, installed_now)
   if (length(missing_cran) > 0L) {
-    message(sprintf("Installing missing CRAN packages (%d): %s", length(missing_cran), paste(missing_cran, collapse = ", ")))
+    t_cran <- proc.time()[["elapsed"]]
+    emit_progress_notice(
+      sprintf(
+        "Installing %d/%d missing CRAN package(s) (using Ncpus = %d): %s; this may take a few minutes...",
+        length(missing_cran),
+        length(cran_pkgs),
+        resolved_ncpus,
+        paste(missing_cran, collapse = ", ")
+      ),
+      show_progress = show_progress
+    )
     tryCatch(
       cran_install_fn(missing_cran),
       error = function(e) {
@@ -410,11 +445,32 @@ package_setup <- function(installed_fn = function() rownames(utils::installed.pa
     installed_now <- as.character(installed_fn())
     installed_cran <- intersect(missing_cran, installed_now)
     failed_cran <- setdiff(missing_cran, installed_now)
+    cran_elapsed <- format_elapsed(proc.time()[["elapsed"]] - t_cran)
     if (length(failed_cran) > 0L) {
-      message(sprintf("CRAN packages not installed: %s", paste(failed_cran, collapse = ", ")))
+      emit_progress_notice(
+        sprintf(
+          "CRAN packages not installed (finished in %s): %s",
+          cran_elapsed,
+          paste(failed_cran, collapse = ", ")
+        ),
+        show_progress = show_progress
+      )
     } else {
-      message("All required CRAN packages installed successfully.")
+      emit_progress_notice(
+        sprintf(
+          "CRAN packages (%d/%d available) done in %s.",
+          length(cran_pkgs),
+          length(cran_pkgs),
+          cran_elapsed
+        ),
+        show_progress = show_progress
+      )
     }
+  } else {
+    emit_progress_notice(
+      sprintf("CRAN packages: %d/%d already installed.", length(cran_pkgs), length(cran_pkgs)),
+      show_progress = show_progress
+    )
   }
 
   installed_bioc <- character()
@@ -445,19 +501,30 @@ package_setup <- function(installed_fn = function() rownames(utils::installed.pa
             ubuntu_codename
           )
           options(HTTPUserAgent = ua, BioC_mirror = bioc_mirror)
-          message(
+          emit_progress_notice(
             sprintf(
               "Using Posit Package Manager binary Bioconductor mirror (%s, BioC %s): %s",
               ubuntu_codename,
               bioc_ver,
               bioc_mirror
-            )
+            ),
+            show_progress = show_progress
           )
         }
       }
     }
 
-    message(sprintf("Installing missing Bioconductor packages (%d): %s", length(missing_bioc), paste(missing_bioc, collapse = ", ")))
+    t_bioc <- proc.time()[["elapsed"]]
+    emit_progress_notice(
+      sprintf(
+        "Installing %d/%d missing Bioconductor package(s) (using Ncpus = %d): %s; this may take a few minutes...",
+        length(missing_bioc),
+        length(bioc_pkgs),
+        resolved_ncpus,
+        paste(missing_bioc, collapse = ", ")
+      ),
+      show_progress = show_progress
+    )
     tryCatch(
       bioc_install_fn(missing_bioc),
       error = function(e) {
@@ -467,18 +534,47 @@ package_setup <- function(installed_fn = function() rownames(utils::installed.pa
     installed_now <- as.character(installed_fn())
     installed_bioc <- intersect(missing_bioc, installed_now)
     failed_bioc <- setdiff(missing_bioc, installed_now)
+    bioc_elapsed <- format_elapsed(proc.time()[["elapsed"]] - t_bioc)
     if (length(failed_bioc) > 0L) {
-      message(sprintf("Bioconductor packages not installed: %s", paste(failed_bioc, collapse = ", ")))
+      emit_progress_notice(
+        sprintf(
+          "Bioconductor packages not installed (finished in %s): %s",
+          bioc_elapsed,
+          paste(failed_bioc, collapse = ", ")
+        ),
+        show_progress = show_progress
+      )
     } else {
-      message("All required Bioconductor packages installed successfully.")
+      emit_progress_notice(
+        sprintf(
+          "Bioconductor packages (%d/%d available) done in %s.",
+          length(bioc_pkgs),
+          length(bioc_pkgs),
+          bioc_elapsed
+        ),
+        show_progress = show_progress
+      )
     }
+  } else {
+    emit_progress_notice(
+      sprintf("Bioconductor packages: %d/%d already installed.", length(bioc_pkgs), length(bioc_pkgs)),
+      show_progress = show_progress
+    )
   }
 
   installed_github <- character()
   failed_github <- character()
   missing_github <- setdiff(github_pkg, installed_now)
   if (length(missing_github) > 0L) {
-    message(sprintf("Installing GitHub package '%s' from '%s'...", github_pkg, github_repo))
+    t_gh <- proc.time()[["elapsed"]]
+    emit_progress_notice(
+      sprintf(
+        "Installing 1/1 GitHub package '%s' from '%s'; this may take a few minutes...",
+        github_pkg,
+        github_repo
+      ),
+      show_progress = show_progress
+    )
     tryCatch(
       github_install_fn(github_repo),
       error = function(e) {
@@ -488,16 +584,39 @@ package_setup <- function(installed_fn = function() rownames(utils::installed.pa
     installed_now <- as.character(installed_fn())
     installed_github <- intersect(missing_github, installed_now)
     failed_github <- setdiff(missing_github, installed_now)
+    gh_elapsed <- format_elapsed(proc.time()[["elapsed"]] - t_gh)
     if (length(failed_github) > 0L) {
-      message(sprintf("GitHub package not installed: %s", paste(failed_github, collapse = ", ")))
+      emit_progress_notice(
+        sprintf(
+          "GitHub package not installed (finished in %s): %s",
+          gh_elapsed,
+          paste(failed_github, collapse = ", ")
+        ),
+        show_progress = show_progress
+      )
     } else {
-      message(sprintf("GitHub package '%s' installed successfully.", github_pkg))
+      emit_progress_notice(
+        sprintf("GitHub package '%s' (1/1 available) done in %s.", github_pkg, gh_elapsed),
+        show_progress = show_progress
+      )
     }
+  } else {
+    emit_progress_notice(
+      sprintf("GitHub package '%s': 1/1 already installed.", github_pkg),
+      show_progress = show_progress
+    )
   }
 
   installed_all <- c(installed_cran, installed_bioc, installed_github)
   all_failed <- c(failed_cran, failed_bioc, failed_github)
   ok <- length(all_failed) == 0L
+
+  if (ok) {
+    emit_progress_notice(
+      sprintf("%d/%d required R packages available.", length(all_required), length(all_required)),
+      show_progress = show_progress
+    )
+  }
 
   status <- if (ok) {
     if (length(installed_all) == 0L) "already_installed" else "installed"

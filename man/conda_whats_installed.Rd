@@ -8,7 +8,9 @@ conda_whats_installed(
   prefix = NULL,
   env_name = "biol4315",
   renviron_path = NULL,
-  update_shell_rc = TRUE
+  update_shell_rc = TRUE,
+  ncpus = NULL,
+  show_progress = TRUE
 )
 }
 \arguments{
@@ -28,6 +30,22 @@ or \verb{~/.Renviron}.}
 \item{update_shell_rc}{Logical scalar indicating whether to run
 \verb{<prefix>/bin/conda init <shell>} to configure interactive terminal shells
 (default: \code{TRUE}). Set to \code{FALSE} to leave shell rc files untouched.}
+
+\item{ncpus}{Optional positive integer scalar controlling the \code{Ncpus}
+parallelism level used during CRAN and Bioconductor package installation.
+When \code{NULL} (default), preserves any pre-configured \code{getOption("Ncpus")},
+or automatically chooses a safe bounded worker count (at most \code{4L},
+respecting physical/cgroup CPU cores with 1-core headroom, available
+system/cgroup RAM, and \code{MAKEFLAGS}/Makevars \code{-j} settings). Pass \code{1L} for
+unconditional single-threaded troubleshooting mode. Values above the safe
+hardware limit (or when parallel \code{MAKEFLAGS} \code{-j} is active) are capped
+with an explanatory message.}
+
+\item{show_progress}{Logical scalar indicating whether to emit plain-newline
+step banners (\verb{[Step 1/6]}--\verb{[Step 6/6]}), counted package notices, and
+elapsed-time summaries via \code{message()} (default: \code{TRUE}). Setting \code{FALSE}
+suppresses informational progress messages without suppressing warnings or
+errors or changing the returned report.}
 }
 \value{
 A named list summarizing the workflow with elements:
@@ -71,9 +89,11 @@ libraries during Linux R source compilation. \code{LD_LIBRARY_PATH} is never set
 On supported Ubuntu releases (\code{resolute} and \code{noble} on \code{x86_64} and
 \code{aarch64}; \code{jammy} on \code{x86_64}), the R package installer runs a 5-second
 HTTP HEAD probe against Posit Package Manager (\code{p3m.dev}) to enable binary
-CRAN and \code{BioC_mirror} repositories when no custom mirror is configured,
-falling back to \verb{https://cloud.r-project.org} if unavailable. All modified
-R \code{options()} are restored on exit.
+CRAN and \code{BioC_mirror} repositories when packages are missing and no custom
+mirror is configured, falling back to \verb{https://cloud.r-project.org} if
+unavailable. R package installation uses bounded \code{options(Ncpus = ...)}
+parallelism controlled by \code{ncpus}, and all modified R \code{options()} are
+restored on exit.
 
 Under WSL, non-blocking warnings are emitted if WSL1 is detected or if the
 target Conda \code{prefix} points to a Windows NTFS mount (\verb{/mnt/*}). Critical
