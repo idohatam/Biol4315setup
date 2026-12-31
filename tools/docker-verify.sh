@@ -313,13 +313,17 @@ fi
 rm -rf "${TAR_PROBE_DIR}"
 
 echo "--- [4] Fresh install from zero Conda state ---"
-rm -rf /tmp/conda-test /tmp/test.Renviron /tmp/test.Renviron.run1
+rm -rf /tmp/conda-test /tmp/test.Renviron /tmp/test.Renviron.run1 /tmp/run1_elapsed.txt /tmp/run2_elapsed.txt
 Rscript --no-save --no-restore --no-site-file --no-init-file -e '
+  t0 <- proc.time()[["elapsed"]]
   res <- Biol4315setup::conda_whats_installed(
     prefix = "/tmp/conda-test",
     renviron_path = "/tmp/test.Renviron",
     update_shell_rc = FALSE
   )
+  elapsed <- proc.time()[["elapsed"]] - t0
+  writeLines(sprintf("%.2f", elapsed), "/tmp/run1_elapsed.txt")
+  cat(sprintf("[Benchmark] Fresh install (Run #1) elapsed: %.2fs\n", elapsed))
   if (!isTRUE(res$ok)) {
     utils::str(res)
     stop("conda_whats_installed() returned ok = FALSE")
@@ -333,11 +337,15 @@ cp /tmp/test.Renviron /tmp/test.Renviron.run1
 
 echo "--- [5] Idempotency rerun & byte-identical .Renviron check ---"
 Rscript --no-save --no-restore --no-site-file --no-init-file -e '
+  t0 <- proc.time()[["elapsed"]]
   res <- Biol4315setup::conda_whats_installed(
     prefix = "/tmp/conda-test",
     renviron_path = "/tmp/test.Renviron",
     update_shell_rc = FALSE
   )
+  elapsed <- proc.time()[["elapsed"]] - t0
+  writeLines(sprintf("%.2f", elapsed), "/tmp/run2_elapsed.txt")
+  cat(sprintf("[Benchmark] Idempotency rerun (Run #2) elapsed: %.2fs\n", elapsed))
   if (!isTRUE(res$ok)) {
     utils::str(res)
     stop("conda_whats_installed() returned ok = FALSE")
@@ -380,6 +388,11 @@ R_ENVIRON_USER=/tmp/test.Renviron Rscript --no-save --no-restore --no-site-file 
   }
   cat("All PATH and Sys.which assertions passed!\n")
 '
+RUN1_ELAPSED="$(cat /tmp/run1_elapsed.txt)"
+RUN2_ELAPSED="$(cat /tmp/run2_elapsed.txt)"
+echo "=== Benchmark Timing Summary ($(uname -m), independent of apt-get/boot) ==="
+echo "Fresh install (Run #1) elapsed: ${RUN1_ELAPSED}s"
+echo "Idempotency rerun (Run #2) elapsed: ${RUN2_ELAPSED}s"
 echo "Docker --full completed successfully on $(uname -m)."
 CONTAINER_EOF
 }
