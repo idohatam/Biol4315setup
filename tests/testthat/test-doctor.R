@@ -158,7 +158,7 @@ test_that("run_preflight_checks detects all 5 conditions and stays platform-awar
   expect_length(chk_apt_ok$missing_tools, 0L)
   expect_length(chk_apt_ok$missing_libs, 0L)
 
-  # Non-Debian Linux falls back to ldconfig -p cleanly
+  # Non-Debian Linux falls back to ldconfig -p cleanly (and checks /sbin/ldconfig when ldconfig is not on PATH)
   chk_ld_miss <- check_linux_toolchain_preflight(
     sysname = "Linux",
     which_fn = function(x) if (identical(x, "dpkg-query")) "" else paste0("/usr/bin/", x),
@@ -172,12 +172,28 @@ test_that("run_preflight_checks detects all 5 conditions and stays platform-awar
         )
       )
     },
-    os_release_path = os_fedora
+    os_release_path = os_fedora,
+    file_exists_fn = function(p) FALSE
   )
   expect_false(chk_ld_miss$ok)
   expect_identical(chk_ld_miss$lib_probe_method, "ldconfig")
   expect_true("libgsl" %in% chk_ld_miss$missing_libs)
   expect_false("libcurl" %in% chk_ld_miss$missing_libs)
+
+  chk_sbin_ld <- check_linux_toolchain_preflight(
+    sysname = "Linux",
+    which_fn = function(x) if (x %in% c("dpkg-query", "ldconfig")) "" else paste0("/usr/bin/", x),
+    runner = function(command, args, env) {
+      expect_identical(command, "/sbin/ldconfig")
+      list(status = 0L, output = "\tlibcurl.so.4 (libc6,x86-64) => /lib64/libcurl.so.4")
+    },
+    os_release_path = os_fedora,
+    file_exists_fn = function(p) identical(p, "/sbin/ldconfig")
+  )
+  expect_false(chk_sbin_ld$ok)
+  expect_identical(chk_sbin_ld$lib_probe_method, "ldconfig")
+  expect_false("libcurl" %in% chk_sbin_ld$missing_libs)
+  expect_true("libssl" %in% chk_sbin_ld$missing_libs)
 
   chk_linux_on_mac <- check_linux_toolchain_preflight(
     sysname = "Darwin",
@@ -444,30 +460,30 @@ test_that("conda_whats_installed emits all 5 preflight checks as non-blocking St
 })
 
 test_that("probe_renviron_tools_subprocess uses --no-init-file (never --vanilla) and strips Conda from PATH", {
-  tmp_dir <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = FALSE)
-  env_bin <- file.path(tmp_dir, "mf", "envs", "biol4315", "bin")
-  condabin <- file.path(tmp_dir, "mf", "condabin")
-  renv_file <- file.path(tmp_dir, "test.Renviron")
+  # Pure POSIX paths so mocked sysname = "Linux" test never contains Windows drive colons (C:/)
+  mock_env_bin <- "/opt/biol4315-mock/mf/envs/biol4315/bin"
+  mock_condabin <- "/opt/biol4315-mock/mf/condabin"
+  mock_renv_file <- "/opt/biol4315-mock/test.Renviron"
 
   # Mocked runner works identically across macOS, Linux, and Windows CI
   captured <- NULL
   res_mock <- probe_renviron_tools_subprocess(
     tools = course_conda_tools(),
-    renviron_path = renv_file,
-    env_bin = env_bin,
-    condabin = condabin,
+    renviron_path = mock_renv_file,
+    env_bin = mock_env_bin,
+    condabin = mock_condabin,
     sysname = "Linux",
-    base_path = paste(env_bin, "/usr/local/bin", condabin, "/usr/bin:/bin", sep = ":"),
+    base_path = paste(mock_env_bin, "/usr/local/bin", mock_condabin, "/usr/bin:/bin", sep = ":"),
     runner = function(command, args, env) {
       captured <<- list(command = command, args = args, env = env)
       list(
         status = 0L,
         output = c(
           "some harmless stderr noise",
-          paste("BIOL4315_WHICH", "hisat2", file.path(env_bin, "hisat2"), sep = "\t"),
-          paste("BIOL4315_WHICH", "samtools", file.path(env_bin, "samtools"), sep = "\t"),
+          paste("BIOL4315_WHICH", "hisat2", paste0(mock_env_bin, "/hisat2"), sep = "\t"),
+          paste("BIOL4315_WHICH", "samtools", paste0(mock_env_bin, "/samtools"), sep = "\t"),
           paste("BIOL4315_WHICH", "bowtie2", "", sep = "\t"),
-          paste("BIOL4315_WHICH", "bwa", file.path(env_bin, "bwa"), sep = "\t"),
+          paste("BIOL4315_WHICH", "bwa", paste0(mock_env_bin, "/bwa"), sep = "\t"),
           paste("BIOL4315_WHICH", "wget", "/usr/bin/wget", sep = "\t")
         )
       )
@@ -479,19 +495,24 @@ test_that("probe_renviron_tools_subprocess uses --no-init-file (never --vanilla)
   expect_true("--no-restore" %in% captured$args)
   expect_true("--no-save" %in% captured$args)
   expect_false("--vanilla" %in% captured$args)
-  expect_true(paste0("R_ENVIRON_USER=", renv_file) %in% captured$env)
+  expect_true(paste0("R_ENVIRON_USER=", mock_renv_file) %in% captured$env)
   path_entry <- grep("^PATH=", captured$env, value = TRUE)
   expect_length(path_entry, 1L)
-  expect_false(grepl(env_bin, path_entry, fixed = TRUE))
-  expect_false(grepl(condabin, path_entry, fixed = TRUE))
+  expect_false(grepl(mock_env_bin, path_entry, fixed = TRUE))
+  expect_false(grepl(mock_condabin, path_entry, fixed = TRUE))
   expect_match(path_entry, "/usr/bin", fixed = TRUE)
 
-  expect_identical(unname(res_mock$resolved[["hisat2"]]), file.path(env_bin, "hisat2"))
+  expect_identical(unname(res_mock$resolved[["hisat2"]]), paste0(mock_env_bin, "/hisat2"))
   expect_identical(unname(res_mock$resolved[["bowtie2"]]), "")
   expect_identical(unname(res_mock$resolved[["wget"]]), "/usr/bin/wget")
 
   # Real isolated Unix Rscript subprocess check (gated without skip() so 0 skips on Windows)
   if (.Platform$OS.type == "unix") {
+    tmp_dir <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = FALSE)
+    env_bin <- file.path(tmp_dir, "mf", "envs", "biol4315", "bin")
+    condabin <- file.path(tmp_dir, "mf", "condabin")
+    renv_file <- file.path(tmp_dir, "test.Renviron")
+
     dir.create(env_bin, recursive = TRUE, showWarnings = FALSE)
     tools <- course_conda_tools()
     for (t in tools) {
@@ -913,6 +934,64 @@ test_that("biol4315_doctor handles native Windows and load_failed/restart issues
     "'env_name' must be a single non-empty name",
     fixed = TRUE
   )
+})
+
+test_that("doctor_bioc_version is strictly offline and handles BiocVersion, absent pkg, and R_BIOC_VERSION", {
+  # Guard: BiocManager::version() must never be invoked (would hit bioconductor.org over network)
+  local_mocked_bindings(
+    version = function(...) stop("BiocManager::version() must never be called by doctor_bioc_version()"),
+    .package = "BiocManager"
+  )
+
+  # (a) Installed BiocVersion metadata parsed to major.minor
+  expect_identical(
+    doctor_bioc_version(
+      bioc_env = "",
+      pkg_desc_fn = function(pkg, fields = NULL) {
+        expect_identical(pkg, "BiocVersion")
+        expect_identical(fields, "Version")
+        "3.24.0"
+      }
+    ),
+    "3.24"
+  )
+  expect_identical(
+    doctor_bioc_version(
+      bioc_env = "",
+      pkg_desc_fn = function(pkg, fields = NULL) "3.22"
+    ),
+    "3.22"
+  )
+
+  # (b) Absent BiocVersion returns NA_character_ silently with zero warnings and zero network calls
+  expect_no_warning(
+    res_missing <- doctor_bioc_version(
+      bioc_env = "",
+      pkg_desc_fn = function(pkg, fields = NULL) {
+        warning("no package 'BiocVersion' was found")
+        NA
+      }
+    )
+  )
+  expect_identical(res_missing, NA_character_)
+
+  expect_no_warning(
+    res_err <- doctor_bioc_version(
+      bioc_env = "",
+      pkg_desc_fn = function(pkg, fields = NULL) stop("simulated read error")
+    )
+  )
+  expect_identical(res_err, NA_character_)
+
+  # (c) R_BIOC_VERSION env var override takes precedence (trimmed)
+  withr::with_envvar(c(R_BIOC_VERSION = "  3.23  "), {
+    expect_identical(
+      doctor_bioc_version(
+        pkg_desc_fn = function(...) stop("packageDescription must not run when R_BIOC_VERSION is set")
+      ),
+      "3.23"
+    )
+  })
 })
 
 test_that("doctor_package_info and doctor_lib_paths handle remote metadata, local fallback, and writability", {

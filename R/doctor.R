@@ -285,6 +285,8 @@ check_macos_clt_preflight <- function(sysname = Sys.info()[["sysname"]],
 #'   (default: `Sys.which`).
 #' @param runner Optional subprocess runner injected into `run_cmd()`.
 #' @param os_release_path Character scalar path to `/etc/os-release`.
+#' @param file_exists_fn Function used to check `/sbin/ldconfig` existence
+#'   when `ldconfig` is not on `PATH` (default: `file.exists`).
 #'
 #' @return Structured preflight check list.
 #'
@@ -293,7 +295,8 @@ check_macos_clt_preflight <- function(sysname = Sys.info()[["sysname"]],
 check_linux_toolchain_preflight <- function(sysname = Sys.info()[["sysname"]],
                                             which_fn = Sys.which,
                                             runner = NULL,
-                                            os_release_path = "/etc/os-release") {
+                                            os_release_path = "/etc/os-release",
+                                            file_exists_fn = file.exists) {
   if (!identical(sysname, "Linux")) {
     return(list(
       id = "linux_toolchain",
@@ -365,8 +368,17 @@ check_linux_toolchain_preflight <- function(sysname = Sys.info()[["sysname"]],
   if (is.na(lib_probe_method)) {
     ldconfig_bin <- unname(as.character(which_fn("ldconfig"))[1L])
     has_ldconfig <- !is.na(ldconfig_bin) && nzchar(ldconfig_bin)
-    if (has_ldconfig || (!is.null(runner) && !debian_like)) {
-      ld_res <- run_cmd("ldconfig", args = "-p", runner = runner)
+    ldconfig_cmd <- if (has_ldconfig) {
+      "ldconfig"
+    } else if (isTRUE(file_exists_fn("/sbin/ldconfig"))) {
+      "/sbin/ldconfig"
+    } else if (!is.null(runner) && !debian_like) {
+      "ldconfig"
+    } else {
+      ""
+    }
+    if (nzchar(ldconfig_cmd)) {
+      ld_res <- run_cmd(ldconfig_cmd, args = "-p", runner = runner)
       if (isTRUE(ld_res$ok) && length(ld_res$output) > 0L) {
         lib_probe_method <- "ldconfig"
         ld_text <- ld_res$output
@@ -830,6 +842,8 @@ probe_renviron_tools_subprocess <- function(tools = course_conda_tools(),
     ))
   }
 
+  renviron_path <- path.expand(renviron_path)
+
   clean_path <- strip_conda_from_path(
     base_path = base_path,
     env_bin = env_bin,
@@ -1135,20 +1149,56 @@ doctor_platform_info <- function(sysname = Sys.info()[["sysname"]],
   )
 }
 
-#' Detect Active Bioconductor Version Safely (Read-Only)
+#' Detect Active Bioconductor Version Safely and Strictly Offline (Read-Only)
 #'
-#' @return Character scalar Bioconductor version or `NA_character_`.
+#' Checks `R_BIOC_VERSION` first, then inspects installed `BiocVersion` package
+#' metadata locally via `utils::packageDescription("BiocVersion", fields = "Version")`.
+#' Never calls `BiocManager::version()` so zero network calls ever occur.
+#'
+#' @param bioc_env Character scalar `R_BIOC_VERSION` environment variable value
+#'   (default: `Sys.getenv("R_BIOC_VERSION", unset = "")`).
+#' @param pkg_desc_fn Function matching `utils::packageDescription`.
+#'
+#' @return Character scalar Bioconductor version (e.g., `"3.24"`) or
+#'   `NA_character_`.
 #'
 #' @keywords internal
 #' @noRd
-doctor_bioc_version <- function() {
-  if (!requireNamespace("BiocManager", quietly = TRUE)) {
+doctor_bioc_version <- function(bioc_env = Sys.getenv("R_BIOC_VERSION", unset = ""),
+                                pkg_desc_fn = utils::packageDescription) {
+  if (is.character(bioc_env) && length(bioc_env) == 1L && !is.na(bioc_env)) {
+    env_val <- trimws(bioc_env)
+    if (nzchar(env_val)) {
+      return(env_val)
+    }
+  }
+
+  ver_raw <- suppressWarnings(
+    tryCatch(
+      pkg_desc_fn("BiocVersion", fields = "Version"),
+      error = function(e) NA_character_
+    )
+  )
+
+  if (!is.character(ver_raw) || length(ver_raw) != 1L || is.na(ver_raw)) {
     return(NA_character_)
   }
-  tryCatch(
-    as.character(BiocManager::version()),
-    error = function(e) NA_character_
+  ver_raw <- trimws(ver_raw)
+  if (!nzchar(ver_raw)) {
+    return(NA_character_)
+  }
+
+  parsed <- tryCatch(
+    {
+      nv <- numeric_version(ver_raw)
+      as.character(nv[, 1:2])
+    },
+    error = function(e) ver_raw
   )
+  if (!is.character(parsed) || length(parsed) != 1L || is.na(parsed) || !nzchar(parsed)) {
+    return(NA_character_)
+  }
+  parsed
 }
 
 #' Inspect `.libPaths()` Writability (Read-Only)
@@ -1429,9 +1479,11 @@ doctor_cli_tools_status <- function(env_bin,
 #' @noRd
 doctor_r_packages_status <- function(installed_fn = function() rownames(utils::installed.packages()),
                                      require_ns_fn = function(pkg) {
-                                       suppressPackageStartupMessages(
-                                         suppressWarnings(
-                                           requireNamespace(pkg, quietly = TRUE)
+                                       suppressMessages(
+                                         suppressPackageStartupMessages(
+                                           suppressWarnings(
+                                             requireNamespace(pkg, quietly = TRUE)
+                                           )
                                          )
                                        )
                                      }) {
