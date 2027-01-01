@@ -581,13 +581,7 @@ check_disk_space_preflight <- function(path = "~",
     ))
   }
 
-  df_arg <- if (is.null(runner) && grepl("[[:space:]'\"]", target_dir)) {
-    shQuote(target_dir)
-  } else {
-    target_dir
-  }
-
-  res <- run_cmd("df", args = c("-Pk", df_arg), runner = runner)
+  res <- run_cmd("df", args = c("-Pk", target_dir), runner = runner)
   avail_gb <- if (isTRUE(res$ok)) parse_df_avail_gb(res$output) else NA_real_
 
   if (is.na(avail_gb)) {
@@ -868,39 +862,12 @@ probe_renviron_tools_subprocess <- function(tools = course_conda_tools(),
     paste0("PATH=", clean_path)
   )
 
-  if (!is.null(runner)) {
-    cmd_res <- run_cmd(
-      command = rscript_bin,
-      args = raw_args,
-      env = raw_env,
-      runner = runner
-    )
-  } else {
-    out <- tryCatch(
-      suppressWarnings(
-        system2(
-          command = rscript_bin,
-          args = c("--no-init-file", "--no-site-file", "--no-restore", "--no-save", "-e", shQuote(expr)),
-          env = c(
-            paste0("R_ENVIRON_USER=", shQuote(renviron_path)),
-            paste0("PATH=", shQuote(clean_path))
-          ),
-          stdout = TRUE,
-          stderr = TRUE
-        )
-      ),
-      error = function(e) structure(conditionMessage(e), status = 127L)
-    )
-    status <- attr(out, "status")
-    if (is.null(status)) {
-      status <- 0L
-    }
-    cmd_res <- list(
-      ok = identical(as.integer(status), 0L),
-      status = as.integer(status),
-      output = as.character(out)
-    )
-  }
+  cmd_res <- run_cmd(
+    command = rscript_bin,
+    args = raw_args,
+    env = raw_env,
+    runner = runner
+  )
 
   if (!isTRUE(cmd_res$ok)) {
     return(list(
@@ -1241,6 +1208,7 @@ doctor_lib_paths <- function(paths = .libPaths(), access_fn = file.access) {
 #' @param env_name Character scalar environment name (default: `"biol4315"`).
 #' @param dir_exists_fn Function used to check directory existence.
 #' @param is_executable_fn Function used to check executable permissions.
+#' @param is_writable_fn Function used to check directory writability.
 #'
 #' @return Named list summarizing Conda installation and environment status.
 #'
@@ -1249,8 +1217,15 @@ doctor_lib_paths <- function(paths = .libPaths(), access_fn = file.access) {
 doctor_conda_status <- function(prefix = NULL,
                                 env_name = "biol4315",
                                 dir_exists_fn = dir.exists,
-                                is_executable_fn = is_executable_file) {
-  conda_info <- find_conda_prefix(prefix = prefix)
+                                is_executable_fn = is_executable_file,
+                                is_writable_fn = is_writable_dir) {
+  conda_info <- find_conda_prefix(
+    prefix = prefix,
+    dir_exists_fn = dir_exists_fn,
+    is_executable_fn = is_executable_fn,
+    is_writable_fn = is_writable_fn,
+    warn = FALSE
+  )
   env_path <- file.path(conda_info$prefix, "envs", env_name)
   env_bin <- file.path(env_path, "bin")
   condabin <- file.path(conda_info$prefix, "condabin")

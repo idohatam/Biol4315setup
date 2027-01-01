@@ -17,12 +17,32 @@ is_executable_file <- function(path) {
     identical(unname(file.access(path, mode = 1L)), 0L)
 }
 
+#' Check Whether a Directory Exists and Is Writable
+#'
+#' @param path Character scalar directory path.
+#'
+#' @return Logical scalar indicating whether `path` exists as a directory and
+#'   has write permission.
+#'
+#' @keywords internal
+#' @noRd
+is_writable_dir <- function(path) {
+  is.character(path) &&
+    length(path) == 1L &&
+    !is.na(path) &&
+    nzchar(path) &&
+    dir.exists(path) &&
+    identical(unname(file.access(path, mode = 2L)), 0L)
+}
+
 #' Detect an Existing Conda Installation Prefix
 #'
 #' When `prefix` is provided, inspects only that exact prefix with zero fallback
 #' to home directories or `PATH`. When `prefix` is `NULL`, probes standard user
 #' locations (`~/miniforge3`, `~/miniconda3`, `~/mambaforge`) and then `PATH`
-#' via `which_fn("conda")`.
+#' via `which_fn("conda")`, validating each auto-discovered candidate for
+#' executable `<prefix>/bin/conda`, writable `<prefix>/envs` (or `<prefix>` if
+#' `envs/` does not yet exist), and absence of whitespace before accepting it.
 #'
 #' @param prefix Optional character scalar specifying an explicit Conda root
 #'   prefix to inspect or install into.
@@ -32,6 +52,13 @@ is_executable_file <- function(path) {
 #'   `file.exists`).
 #' @param is_executable_fn Function used to check executable permissions
 #'   (default: `is_executable_file()`).
+#' @param is_writable_fn Function used to check directory writability (default:
+#'   `is_writable_dir()`).
+#' @param dir_exists_fn Function used to check directory existence (default:
+#'   `dir.exists`).
+#' @param warn Logical scalar indicating whether to emit `warning()` notices
+#'   when skipping unusable auto-discovered candidates or when the fallback
+#'   default prefix contains whitespace (default: `TRUE`).
 #'
 #' @return A list with elements `found` (logical), `prefix` (character scalar),
 #'   `conda_bin` (character scalar or `NA_character_`), `mamba_bin` (character
@@ -42,7 +69,10 @@ is_executable_file <- function(path) {
 find_conda_prefix <- function(prefix = NULL,
                               which_fn = Sys.which,
                               file_exists_fn = file.exists,
-                              is_executable_fn = is_executable_file) {
+                              is_executable_fn = is_executable_file,
+                              is_writable_fn = is_writable_dir,
+                              dir_exists_fn = dir.exists,
+                              warn = TRUE) {
   normalize_prefix <- function(p) {
     p <- path.expand(p)
     if (nchar(p) > 1L) {
@@ -73,10 +103,68 @@ find_conda_prefix <- function(prefix = NULL,
     return(inspect_prefix(prefix, "explicit_prefix"))
   }
 
+  seen_prefixes <- character()
+
+  try_auto_candidate <- function(cand_prefix, source_label) {
+    norm_cand <- normalize_prefix(cand_prefix)
+    if (norm_cand %in% seen_prefixes) {
+      return(NULL)
+    }
+    seen_prefixes <<- c(seen_prefixes, norm_cand)
+
+    res <- inspect_prefix(norm_cand, source_label)
+    if (!isTRUE(res$found)) {
+      return(NULL)
+    }
+
+    reasons <- character()
+    if (grepl("[[:space:]]", res$prefix)) {
+      reasons <- c(
+        reasons,
+        "its path contains whitespace (Conda/Miniforge does not support spaces in paths)"
+      )
+    }
+    if (!isTRUE(is_executable_fn(res$conda_bin))) {
+      reasons <- c(
+        reasons,
+        sprintf("'%s' is not executable", res$conda_bin)
+      )
+    }
+
+    envs_dir <- file.path(res$prefix, "envs")
+    writable_target <- if (isTRUE(dir_exists_fn(envs_dir))) envs_dir else res$prefix
+    if (!isTRUE(is_writable_fn(writable_target))) {
+      reasons <- c(
+        reasons,
+        sprintf(
+          "'%s' is not writable (for example, a root-owned or Homebrew Cask Conda installation such as /opt/anaconda3)",
+          writable_target
+        )
+      )
+    }
+
+    if (length(reasons) > 0L) {
+      if (isTRUE(warn)) {
+        warning(
+          sprintf(
+            "Skipping auto-discovered Conda installation at '%s' (source: %s) because %s. Falling back to remaining candidates or per-user Miniforge3.",
+            res$prefix,
+            source_label,
+            paste(reasons, collapse = "; ")
+          ),
+          call. = FALSE
+        )
+      }
+      return(NULL)
+    }
+
+    res
+  }
+
   candidates <- c("~/miniforge3", "~/miniconda3", "~/mambaforge")
   for (cand in candidates) {
-    res <- inspect_prefix(cand, cand)
-    if (isTRUE(res$found)) {
+    res <- try_auto_candidate(cand, cand)
+    if (!is.null(res)) {
       return(res)
     }
   }
@@ -92,17 +180,33 @@ find_conda_prefix <- function(prefix = NULL,
       parent_name <- basename(dirname(bin_path))
       if (parent_name %in% c("bin", "condabin")) {
         cand_prefix <- dirname(dirname(bin_path))
-        res <- inspect_prefix(cand_prefix, "PATH")
-        if (isTRUE(res$found)) {
+        res <- try_auto_candidate(cand_prefix, "PATH")
+        if (!is.null(res)) {
           return(res)
         }
       }
     }
   }
 
+  default_prefix <- normalize_prefix("~/miniforge3")
+  if (grepl("[[:space:]]", default_prefix) && isTRUE(warn)) {
+    warning(
+      sprintf(
+        paste0(
+          "Default Conda prefix '%s' contains whitespace (for example, your home ",
+          "directory path contains spaces), which Conda/Miniforge does not support. ",
+          "Supply a space-free prefix such as: ",
+          "conda_whats_installed(prefix = \"/Users/Shared/biol4315-conda\")"
+        ),
+        default_prefix
+      ),
+      call. = FALSE
+    )
+  }
+
   list(
     found = FALSE,
-    prefix = normalize_prefix("~/miniforge3"),
+    prefix = default_prefix,
     conda_bin = NA_character_,
     mamba_bin = NA_character_,
     source = "default"

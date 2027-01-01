@@ -175,9 +175,16 @@ setup_conda_env <- function(conda_info,
     if (!isTRUE(list_res$ok)) {
       stop(
         sprintf(
-          "Failed to list packages in Conda environment '%s' (exit status %d).\nCaptured output tail:\n%s",
+          paste0(
+            "Failed to list packages in Conda environment '%s' (exit status %d). ",
+            "The environment may be corrupted or partially created. ",
+            "Remove it and re-run setup:\n  rm -rf %s\n",
+            "Then run Biol4315setup::conda_whats_installed() again.\n",
+            "Captured output tail:\n%s"
+          ),
           env_path,
           list_res$status,
+          shQuote(env_path, type = "sh"),
           format_cmd_output_tail(list_res$output)
         ),
         call. = FALSE
@@ -185,50 +192,78 @@ setup_conda_env <- function(conda_info,
     }
 
     installed_pkgs <- parse_conda_list_packages(list_res$output)
-    already_installed <- tools[tools %in% installed_pkgs]
-    missing_tools <- setdiff(tools, installed_pkgs)
+    listed_tools <- tools[tools %in% installed_pkgs]
+    missing_from_list <- setdiff(tools, installed_pkgs)
+    missing_bins_on_disk <- tools[!vapply(file.path(env_bin, tools), is_executable_fn, logical(1L))]
+    broken_bins <- intersect(listed_tools, missing_bins_on_disk)
+    repair_tools <- tools[tools %in% union(missing_from_list, missing_bins_on_disk)]
+    already_installed <- setdiff(listed_tools, broken_bins)
     condarc_path <- write_env_condarc(env_path)
 
-    if (length(missing_tools) > 0L) {
+    if (length(missing_bins_on_disk) > 0L) {
+      warning(
+        sprintf(
+          paste0(
+            "Detected partial or interrupted Conda environment '%s' at '%s': ",
+            "required tool binary(ies) missing or not executable on disk (%s). ",
+            "Attempting automatic repair install for: %s."
+          ),
+          env_name,
+          env_path,
+          paste(missing_bins_on_disk, collapse = ", "),
+          paste(repair_tools, collapse = ", ")
+        ),
+        call. = FALSE
+      )
+    }
+
+    if (length(repair_tools) > 0L) {
       t_inst <- proc.time()[["elapsed"]]
       emit_progress_notice(
         sprintf(
           "Installing %d/%d missing Bioconda CLI tool(s) into '%s' (%s); this may take a few minutes...",
-          length(missing_tools),
+          length(repair_tools),
           n_total_tools,
           env_path,
-          paste(missing_tools, collapse = ", ")
+          paste(repair_tools, collapse = ", ")
         ),
         show_progress = show_progress
       )
+      install_args <- c(
+        "install", "-y", "-p", env_path,
+        "--override-channels", "-c", "conda-forge", "-c", "bioconda",
+        if (length(broken_bins) > 0L) "--force-reinstall",
+        repair_tools
+      )
       res <- run_cmd(
         command = solver_bin,
-        args = c(
-          "install", "-y", "-p", env_path,
-          "--override-channels", "-c", "conda-forge", "-c", "bioconda",
-          missing_tools
-        ),
+        args = install_args,
         env = env_vars,
         runner = runner
       )
       if (!isTRUE(res$ok)) {
         stop(
           sprintf(
-            "Failed to install tool(s) [%s] into '%s' (exit status %d).\nCaptured output tail:\n%s",
-            paste(missing_tools, collapse = ", "),
+            paste0(
+              "Failed to install tool(s) [%s] into '%s' (exit status %d). ",
+              "If the environment is corrupted, remove it and re-run setup:\n  rm -rf %s\n",
+              "Captured output tail:\n%s"
+            ),
+            paste(repair_tools, collapse = ", "),
             env_path,
             res$status,
+            shQuote(env_path, type = "sh"),
             format_cmd_output_tail(res$output)
           ),
           call. = FALSE
         )
       }
-      installed <- missing_tools
+      installed <- repair_tools
       status <- "updated"
       emit_progress_notice(
         sprintf(
           "Installed %d missing Bioconda CLI tool(s) (%d/%d tools ready; done in %s).",
-          length(missing_tools),
+          length(repair_tools),
           n_total_tools,
           n_total_tools,
           format_elapsed(proc.time()[["elapsed"]] - t_inst)
@@ -254,9 +289,14 @@ setup_conda_env <- function(conda_info,
   if (length(missing_bins) > 0L) {
     stop(
       sprintf(
-        "Required tool executable(s) missing or not executable in '%s': %s",
+        paste0(
+          "Required tool executable(s) missing or not executable in '%s': %s. ",
+          "To reset the environment and start fresh, run:\n  rm -rf %s\n",
+          "Then run Biol4315setup::conda_whats_installed() again."
+        ),
         env_bin,
-        paste(missing_bins, collapse = ", ")
+        paste(missing_bins, collapse = ", "),
+        shQuote(env_path, type = "sh")
       ),
       call. = FALSE
     )
