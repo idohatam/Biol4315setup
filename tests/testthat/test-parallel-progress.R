@@ -506,7 +506,8 @@ test_that("parse_makeflags_jobs and has_parallel_makeflags handle GNU Make flags
 test_that("package_setup sets and restores options(Ncpus) on normal completion and error paths", {
   withr::local_envvar(
     MAKEFLAGS = "",
-    R_MAKEVARS_USER = file.path(withr::local_tempdir(), "nonexistent-makevars")
+    R_MAKEVARS_USER = file.path(withr::local_tempdir(), "nonexistent-makevars"),
+    BIOL4315_COMPGENOMRDATA_URL = ""
   )
   local_mocked_bindings(
     detect_effective_cores = function(...) 8L,
@@ -532,7 +533,7 @@ test_that("package_setup sets and restores options(Ncpus) on normal completion a
         seen_bioc_ncpus <<- getOption("Ncpus")
         installed_state <<- union(installed_state, p)
       },
-      github_install_fn = function(repo) stop("should not run"),
+      github_install_fn = function(url) stop("should not run"),
       sysname = "Darwin",
       machine = "arm64",
       probe_url_fn = function(url, user_agent) FALSE,
@@ -616,7 +617,8 @@ test_that("package_setup sets and restores options(Ncpus) on normal completion a
 test_that("package_setup skips all P3M HTTP HEAD probes when all course packages are installed", {
   withr::local_envvar(
     MAKEFLAGS = "",
-    R_MAKEVARS_USER = file.path(withr::local_tempdir(), "nonexistent-makevars")
+    R_MAKEVARS_USER = file.path(withr::local_tempdir(), "nonexistent-makevars"),
+    BIOL4315_COMPGENOMRDATA_URL = ""
   )
   withr::local_options(list(
     repos = c(CRAN = "@CRAN@"),
@@ -640,7 +642,7 @@ test_that("package_setup skips all P3M HTTP HEAD probes when all course packages
       installed_fn = function() all_pkgs,
       cran_install_fn = function(p) stop("CRAN installer must not run"),
       bioc_install_fn = function(p) stop("Bioconductor installer must not run"),
-      github_install_fn = function(repo) stop("GitHub installer must not run"),
+      github_install_fn = function(url) stop("GitHub installer must not run"),
       sysname = "Linux",
       machine = "x86_64",
       os_release_path = os_release,
@@ -985,7 +987,8 @@ test_that("conda_whats_installed and package_setup emit ordered plain-newline pr
 test_that("package_setup with show_progress = TRUE emits counted/elapsed plain-newline notices without CR or ANSI", {
   withr::local_envvar(
     MAKEFLAGS = "",
-    R_MAKEVARS_USER = file.path(withr::local_tempdir(), "nonexistent-makevars")
+    R_MAKEVARS_USER = file.path(withr::local_tempdir(), "nonexistent-makevars"),
+    BIOL4315_COMPGENOMRDATA_URL = ""
   )
   withr::local_options(list(Ncpus = NULL))
   local_mocked_bindings(
@@ -1009,7 +1012,7 @@ test_that("package_setup with show_progress = TRUE emits counted/elapsed plain-n
           installed_fn = function() state_pkg,
           cran_install_fn = function(p) state_pkg <<- union(state_pkg, p),
           bioc_install_fn = function(p) state_pkg <<- union(state_pkg, p),
-          github_install_fn = function(repo) state_pkg <<- union(state_pkg, "compGenomRData"),
+          github_install_fn = function(url) state_pkg <<- union(state_pkg, "compGenomRData"),
           sysname = "Darwin",
           machine = "arm64",
           probe_url_fn = function(url, user_agent) FALSE,
@@ -1032,7 +1035,8 @@ test_that("package_setup with show_progress = TRUE emits counted/elapsed plain-n
 test_that("show_progress = FALSE silences informational messages while keeping D5 schema and warnings", {
   withr::local_envvar(
     MAKEFLAGS = "",
-    R_MAKEVARS_USER = file.path(withr::local_tempdir(), "nonexistent-makevars")
+    R_MAKEVARS_USER = file.path(withr::local_tempdir(), "nonexistent-makevars"),
+    BIOL4315_COMPGENOMRDATA_URL = ""
   )
   withr::local_options(list(Ncpus = NULL))
   local_mocked_bindings(

@@ -435,7 +435,14 @@ test_that("resolve_compgenomrdata_url and package_setup honor BIOL4315_COMPGENOM
   # Tilde path expansion also normalizes cleanly to file:///...
   withr::with_envvar(c(HOME = tmp_dir, R_USER = tmp_dir, BIOL4315_COMPGENOMRDATA_URL = "~/compGenomRData.tar.gz"), {
     res_tilde <- resolve_compgenomrdata_url()
-    expect_identical(res_tilde$url, expected_file_url)
+    expected_tilde_norm <- normalizePath(path.expand("~/compGenomRData.tar.gz"), winslash = "/", mustWork = FALSE)
+    expected_tilde_url <- paste0("file://", if (!startsWith(expected_tilde_norm, "/")) "/", expected_tilde_norm)
+    expect_identical(res_tilde$url, expected_tilde_url)
+    expect_true(startsWith(res_tilde$url, "file:///"))
+    expect_false(grepl("~", res_tilde$url, fixed = TRUE))
+    if (.Platform$OS.type == "unix") {
+      expect_identical(res_tilde$url, expected_file_url)
+    }
     expect_true(res_tilde$is_override)
   })
 
@@ -643,6 +650,7 @@ test_that("p3m.dev fallback warnings fire only on Ubuntu probe failure and never
 })
 
 test_that("package_setup reports partial failures with Linux apt-get hint and restores all 7 options", {
+  withr::local_envvar(BIOL4315_COMPGENOMRDATA_URL = "")
   pkgs <- course_r_packages()
   orig_opts <- list(
     timeout = 77,
@@ -665,7 +673,7 @@ test_that("package_setup reports partial failures with Linux apt-get hint and re
         installed_fn = function() c(pkgs$cran[-1L], pkgs$bioconductor, pkgs$github_pkg),
         cran_install_fn = function(p) stop("compilation failed"),
         bioc_install_fn = function(p) invisible(NULL),
-        github_install_fn = function(repo) invisible(NULL),
+        github_install_fn = function(url) invisible(NULL),
         sysname = "Linux",
         machine = "x86_64",
         os_release_path = os_release,
