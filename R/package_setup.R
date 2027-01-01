@@ -298,6 +298,169 @@ resolve_cran_repos <- function(repos = getOption("repos"),
   repos
 }
 
+#' Execute a Package Installation Stage While Capturing Warnings and Errors
+#'
+#' Runs `install_fn()` inside `withCallingHandlers()` to record all warning
+#' messages without muffling/swallowing them, and catches errors via
+#' `tryCatch()` (recording the error message and re-signaling a stage warning
+#' as before).
+#'
+#' @param install_fn Zero-argument function executing the stage installer.
+#' @param stage_label Character scalar used in error warning text.
+#'
+#' @return Named list with character vectors `warnings` and `errors`.
+#'
+#' @keywords internal
+#' @noRd
+run_pkg_install_stage <- function(install_fn, stage_label) {
+  captured_warnings <- character()
+  captured_errors <- character()
+
+  tryCatch(
+    withCallingHandlers(
+      install_fn(),
+      warning = function(w) {
+        w_msg <- trimws(conditionMessage(w))
+        if (nzchar(w_msg)) {
+          captured_warnings <<- c(captured_warnings, w_msg)
+        }
+      }
+    ),
+    error = function(e) {
+      e_msg <- trimws(conditionMessage(e))
+      if (nzchar(e_msg)) {
+        captured_errors <<- c(captured_errors, e_msg)
+      }
+      warning(sprintf("Error while installing %s: %s", stage_label, conditionMessage(e)), call. = FALSE)
+    }
+  )
+
+  list(
+    warnings = captured_warnings,
+    errors = captured_errors
+  )
+}
+
+#' Write a Compact Plain-Text Failure Summary File in `tempdir()`
+#'
+#' Writes failed package names and captured warning/error root causes per stage
+#' to a plain-text file under `summary_dir` (default: `tempdir()`), and builds
+#' a concise single-line root-cause excerpt for console diagnostics.
+#'
+#' @param failed_by_stage Named list (`cran`, `bioconductor`, `github`) of
+#'   failed package character vectors.
+#' @param stage_diagnostics Named list (`cran`, `bioconductor`, `github`), each
+#'   containing `warnings` and `errors` character vectors.
+#' @param summary_dir Directory in which to create the summary file
+#'   (default: `tempdir()`).
+#'
+#' @return Named list with `path` (character scalar or `NA_character_`) and
+#'   `excerpt` (character scalar).
+#'
+#' @keywords internal
+#' @noRd
+write_install_failure_summary <- function(failed_by_stage,
+                                          stage_diagnostics,
+                                          summary_dir = tempdir()) {
+  all_failed <- c(
+    failed_by_stage$cran,
+    failed_by_stage$bioconductor,
+    failed_by_stage$github
+  )
+
+  lines <- c(
+    "=== BIOL 4315 R Package Installation Failure Summary ===",
+    sprintf("Timestamp: %s", format(Sys.time(), "%Y-%m-%d %H:%M:%S %Z")),
+    sprintf("Failed packages (%d): %s", length(all_failed), paste(all_failed, collapse = ", "))
+  )
+
+  stage_titles <- c(
+    cran = "CRAN",
+    bioconductor = "Bioconductor",
+    github = "GitHub"
+  )
+
+  root_causes <- character()
+
+  for (st in names(stage_titles)) {
+    st_failed <- failed_by_stage[[st]]
+    st_diag <- stage_diagnostics[[st]]
+    st_warns <- unique(if (is.list(st_diag) && !is.null(st_diag$warnings)) st_diag$warnings else character())
+    st_errs <- unique(if (is.list(st_diag) && !is.null(st_diag$errors)) st_diag$errors else character())
+
+    if (length(st_failed) == 0L && length(st_warns) == 0L && length(st_errs) == 0L) {
+      next
+    }
+
+    lines <- c(
+      lines,
+      "",
+      sprintf(
+        "[%s] Failed: %s",
+        stage_titles[[st]],
+        if (length(st_failed) > 0L) paste(st_failed, collapse = ", ") else "(none)"
+      )
+    )
+
+    if (length(st_errs) > 0L) {
+      lines <- c(lines, "  Errors:")
+      capped_errs <- st_errs[seq_len(min(length(st_errs), 50L))]
+      lines <- c(lines, paste0("    - ", capped_errs))
+      if (length(st_failed) > 0L) {
+        root_causes <- c(root_causes, capped_errs)
+      }
+    }
+
+    if (length(st_warns) > 0L) {
+      lines <- c(lines, "  Warnings:")
+      capped_warns <- st_warns[seq_len(min(length(st_warns), 50L))]
+      lines <- c(lines, paste0("    - ", capped_warns))
+      if (length(st_failed) > 0L) {
+        root_causes <- c(root_causes, capped_warns)
+      }
+    }
+
+    if (length(st_errs) == 0L && length(st_warns) == 0L) {
+      lines <- c(lines, "  Captured warnings/errors: (none)")
+    }
+  }
+
+  lines <- gsub("\r", "", lines, fixed = TRUE)
+  lines <- gsub("\033\\[[0-9;]*[A-Za-z]", "", lines)
+
+  summary_path <- tryCatch(
+    {
+      if (!dir.exists(summary_dir)) {
+        dir.create(summary_dir, recursive = TRUE, showWarnings = FALSE)
+      }
+      out_path <- tempfile("biol4315-install-failures-", tmpdir = summary_dir, fileext = ".txt")
+      writeLines(lines, con = out_path, sep = "\n", useBytes = TRUE)
+      out_path
+    },
+    error = function(e) NA_character_
+  )
+
+  root_causes <- unique(root_causes)
+  excerpt <- ""
+  if (length(root_causes) > 0L) {
+    top_causes <- root_causes[seq_len(min(length(root_causes), 3L))]
+    top_causes <- vapply(
+      top_causes,
+      function(s) {
+        clean <- gsub("[\r\n]+", " ", trimws(s))
+        if (nchar(clean) > 200L) paste0(substr(clean, 1L, 197L), "...") else clean
+      },
+      character(1L)
+    )
+    excerpt <- paste(top_causes, collapse = "; ")
+  }
+
+  list(
+    path = summary_path,
+    excerpt = excerpt
+  )
+}
+
 #' Install Required BIOL 4315 R Packages from CRAN, Bioconductor, and GitHub
 #'
 #' Checks installed packages once per stage, skips Posit Package Manager
@@ -486,6 +649,12 @@ package_setup <- function(installed_fn = function() rownames(utils::installed.pa
     options(repos = resolved_repos)
   }
 
+  stage_diagnostics <- list(
+    cran = list(warnings = character(), errors = character()),
+    bioconductor = list(warnings = character(), errors = character()),
+    github = list(warnings = character(), errors = character())
+  )
+
   installed_cran <- character()
   failed_cran <- character()
   if (length(missing_cran) > 0L) {
@@ -500,11 +669,9 @@ package_setup <- function(installed_fn = function() rownames(utils::installed.pa
       ),
       show_progress = show_progress
     )
-    tryCatch(
-      cran_install_fn(missing_cran),
-      error = function(e) {
-        warning(sprintf("Error while installing CRAN packages: %s", conditionMessage(e)), call. = FALSE)
-      }
+    stage_diagnostics$cran <- run_pkg_install_stage(
+      install_fn = function() cran_install_fn(missing_cran),
+      stage_label = "CRAN packages"
     )
     installed_now <- as.character(installed_fn())
     installed_cran <- intersect(missing_cran, installed_now)
@@ -601,11 +768,9 @@ package_setup <- function(installed_fn = function() rownames(utils::installed.pa
       ),
       show_progress = show_progress
     )
-    tryCatch(
-      bioc_install_fn(missing_bioc),
-      error = function(e) {
-        warning(sprintf("Error while installing Bioconductor packages: %s", conditionMessage(e)), call. = FALSE)
-      }
+    stage_diagnostics$bioconductor <- run_pkg_install_stage(
+      install_fn = function() bioc_install_fn(missing_bioc),
+      stage_label = "Bioconductor packages"
     )
     installed_now <- as.character(installed_fn())
     installed_bioc <- intersect(missing_bioc, installed_now)
@@ -662,11 +827,9 @@ package_setup <- function(installed_fn = function() rownames(utils::installed.pa
       ),
       show_progress = show_progress
     )
-    tryCatch(
-      github_install_fn(gh_url),
-      error = function(e) {
-        warning(sprintf("Error while installing '%s': %s", github_pkg, conditionMessage(e)), call. = FALSE)
-      }
+    stage_diagnostics$github <- run_pkg_install_stage(
+      install_fn = function() github_install_fn(gh_url),
+      stage_label = sprintf("'%s'", github_pkg)
     )
     installed_now <- as.character(installed_fn())
     installed_github <- intersect(missing_github, installed_now)
@@ -698,11 +861,35 @@ package_setup <- function(installed_fn = function() rownames(utils::installed.pa
   all_failed <- c(failed_cran, failed_bioc, failed_github)
   ok <- length(all_failed) == 0L
 
+  failure_summary_path <- NA_character_
+  failure_excerpt <- ""
+
   if (ok) {
     emit_progress_notice(
       sprintf("%d/%d required R packages available.", length(all_required), length(all_required)),
       show_progress = show_progress
     )
+  } else {
+    summary_info <- write_install_failure_summary(
+      failed_by_stage = list(
+        cran = failed_cran,
+        bioconductor = failed_bioc,
+        github = failed_github
+      ),
+      stage_diagnostics = stage_diagnostics
+    )
+    failure_summary_path <- summary_info$path
+    failure_excerpt <- summary_info$excerpt
+    if (!is.na(failure_summary_path)) {
+      emit_progress_notice(
+        sprintf(
+          "Package installation failure summary saved to: %s%s",
+          failure_summary_path,
+          if (nzchar(failure_excerpt)) sprintf(" (root cause(s): %s)", failure_excerpt) else ""
+        ),
+        show_progress = show_progress
+      )
+    }
   }
 
   status <- if (ok) {
@@ -724,15 +911,26 @@ package_setup <- function(installed_fn = function() rownames(utils::installed.pa
       paste(all_failed, collapse = ", ")
     )
     if (identical(sysname, "Linux")) {
-      paste0(
+      base_msg <- paste0(
         base_msg,
         ". On Ubuntu/WSL2, ensure required system libraries are installed ",
         "(build-essential, libcurl4-openssl-dev, libssl-dev, libxml2-dev, etc.; ",
         "see the Ubuntu apt-get install prerequisite list in README.md) and re-run setup."
       )
-    } else {
-      base_msg
     }
+    if (!is.na(failure_summary_path)) {
+      base_msg <- paste0(
+        base_msg,
+        sprintf(" Failure summary saved to '%s'.", failure_summary_path)
+      )
+      if (nzchar(failure_excerpt)) {
+        base_msg <- paste0(
+          base_msg,
+          sprintf(" Captured root cause(s): %s", failure_excerpt)
+        )
+      }
+    }
+    base_msg
   }
 
   list(
@@ -746,6 +944,7 @@ package_setup <- function(installed_fn = function() rownames(utils::installed.pa
       github = failed_github
     ),
     all_failed = all_failed,
+    failure_summary_path = failure_summary_path,
     message = msg
   )
 }

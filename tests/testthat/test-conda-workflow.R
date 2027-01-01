@@ -481,6 +481,7 @@ test_that("conda_whats_installed returns structured v0.2.0 schema on pass and pa
   local_mocked_bindings(
     assert_supported_os = function(...) invisible(TRUE),
     resolve_platform = function(...) fake_platform,
+    run_preflight_checks = function(...) list(ok = TRUE, checks = list(), warnings = character()),
     find_conda_prefix = function(prefix = NULL, ...) {
       list(
         found = TRUE,

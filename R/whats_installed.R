@@ -96,12 +96,17 @@
 #' (`\r`) or ANSI escape sequences so logs stay readable in RStudio, Positron,
 #' terminals, and CI.
 #'
-#' Under WSL, non-blocking warnings are emitted if WSL1 is detected or if the
+#' During `[Step 1/6]`, fast read-only preflight checks emit non-blocking
+#' warnings if R is older than `4.6.0`, macOS Xcode Command Line Tools are
+#' missing, Linux/WSL2 `apt` toolchain or runtime libraries are missing, R is
+#' running as `root` / `sudo R`, or free disk space is below `3.0` GiB. Under
+#' WSL, non-blocking warnings are also emitted if WSL1 is detected or if the
 #' target Conda `prefix` points to a Windows NTFS mount (`/mnt/*`). Critical
 #' failures during OS verification, platform resolution, Miniforge3
 #' installation, or Conda environment creation raise errors via `stop()`.
 #' Partial R package, `PATH`, or shell initialization issues emit warnings and
-#' set `ok = FALSE` in the returned summary list.
+#' set `ok = FALSE` in the returned summary list. For a strictly read-only
+#' environment diagnostic card, run [biol4315_doctor()].
 #'
 #' @examples
 #' \dontrun{
@@ -140,6 +145,13 @@ conda_whats_installed <- function(prefix = NULL,
   emit_step_banner(1L, 6L, "Checking operating system and platform...", show_progress = show_progress)
   platform <- resolve_platform()
   log_platform_info(platform, show_progress = show_progress)
+  preflight_res <- run_preflight_checks(
+    prefix = prefix,
+    sysname = platform$sysname
+  )
+  for (w in preflight_res$warnings) {
+    warning(w, call. = FALSE)
+  }
   emit_progress_notice(
     sprintf("Platform check done in %s.", format_elapsed(proc.time()[["elapsed"]] - t_step)),
     show_progress = show_progress

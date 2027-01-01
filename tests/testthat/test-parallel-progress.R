@@ -873,6 +873,7 @@ test_that("conda_whats_installed and package_setup emit ordered plain-newline pr
   local_mocked_bindings(
     assert_supported_os = function(...) invisible(TRUE),
     resolve_platform = function(...) fake_platform,
+    run_preflight_checks = function(...) list(ok = TRUE, checks = list(), warnings = character()),
     find_conda_prefix = function(prefix = NULL, ...) {
       list(
         found = TRUE,
@@ -1091,6 +1092,7 @@ test_that("show_progress = FALSE silences informational messages while keeping D
   local_mocked_bindings(
     assert_supported_os = function(...) invisible(TRUE),
     resolve_platform = function(...) fake_platform,
+    run_preflight_checks = function(...) list(ok = TRUE, checks = list(), warnings = character()),
     find_conda_prefix = function(prefix = NULL, ...) {
       list(
         found = TRUE,
