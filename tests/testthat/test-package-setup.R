@@ -180,11 +180,17 @@ test_that("cran_repo_needs_default and resolve_cran_repos preserve custom mirror
 })
 
 test_that("package_setup runs missing-only installs in stage order with p3m.dev probes and fallback", {
+  withr::local_envvar(BIOL4315_COMPGENOMRDATA_URL = "")
+
   pkgs <- course_r_packages()
   expect_length(pkgs$cran, 10L)
   expect_length(pkgs$bioconductor, 17L)
   expect_identical(pkgs$github_repo, "compgenomr/compGenomRData")
   expect_identical(pkgs$github_pkg, "compGenomRData")
+  expect_identical(
+    pkgs$github_url,
+    "https://github.com/compgenomr/compGenomRData/archive/24484cb77631e1123ead6c329b9d62c160e600c6.tar.gz"
+  )
 
   os_release <- withr::local_tempfile()
   writeLines(c("ID=ubuntu", "VERSION_CODENAME=noble"), os_release)
@@ -205,7 +211,7 @@ test_that("package_setup runs missing-only installs in stage order with p3m.dev 
   seen_bioc_mirror <- NULL
   seen_cran_pkgs <- NULL
   seen_bioc_pkgs <- NULL
-  seen_gh_repo <- NULL
+  seen_gh_url <- NULL
 
   res_p3m <- suppressMessages(
     package_setup(
@@ -224,9 +230,9 @@ test_that("package_setup runs missing-only installs in stage order with p3m.dev 
         seen_bioc_mirror <<- getOption("BioC_mirror")
         installed_state <<- union(installed_state, p)
       },
-      github_install_fn = function(repo) {
+      github_install_fn = function(url) {
         events <<- c(events, "github_install")
-        seen_gh_repo <<- repo
+        seen_gh_url <<- url
         installed_state <<- union(installed_state, "compGenomRData")
       },
       sysname = "Linux",
@@ -249,7 +255,7 @@ test_that("package_setup runs missing-only installs in stage order with p3m.dev 
   expect_identical(events, c("probe_cran", "cran_install", "probe_bioc", "bioc_install", "github_install"))
   expect_identical(seen_cran_pkgs, setdiff(pkgs$cran, c("vegan", "knitr")))
   expect_identical(seen_bioc_pkgs, setdiff(pkgs$bioconductor, "DESeq2"))
-  expect_identical(seen_gh_repo, "compgenomr/compGenomRData")
+  expect_identical(seen_gh_url, pkgs$github_url)
   expect_identical(seen_cran_repos[["CRAN"]], "https://p3m.dev/cran/__linux__/noble/latest")
   expect_identical(seen_cran_repos[["extra"]], "https://extra.example")
   expect_true(grepl("^R/", seen_cran_ua))
@@ -258,64 +264,84 @@ test_that("package_setup runs missing-only installs in stage order with p3m.dev 
   expect_identical(seen_bioc_mirror, "https://p3m.dev/bioconductor/__linux__/noble/latest")
   expect_length(res_p3m$all_failed, 0L)
 
-  # 2. Ubuntu p3m.dev probe fails -> falls back to cloud.r-project.org and leaves BioC_mirror NULL
+  # 2. Ubuntu p3m.dev probe fails -> emits visible fallback warnings, falls back to cloud.r-project.org and leaves BioC_mirror NULL
   installed_state2 <- character()
   fallback_repos <- NULL
   fallback_bioc_mirror <- "sentinel"
-  suppressMessages(
-    package_setup(
-      installed_fn = function() installed_state2,
-      cran_install_fn = function(p) {
-        fallback_repos <<- getOption("repos")
-        installed_state2 <<- union(installed_state2, p)
-      },
-      bioc_install_fn = function(p) {
-        fallback_bioc_mirror <<- getOption("BioC_mirror")
-        installed_state2 <<- union(installed_state2, p)
-      },
-      github_install_fn = function(repo) {
-        installed_state2 <<- union(installed_state2, "compGenomRData")
-      },
-      sysname = "Linux",
-      machine = "x86_64",
-      os_release_path = os_release,
-      probe_url_fn = function(url, user_agent) FALSE,
-      bioc_version_fn = function() "3.22"
-    )
+  fallback_warnings <- character()
+  withCallingHandlers(
+    suppressMessages(
+      package_setup(
+        installed_fn = function() installed_state2,
+        cran_install_fn = function(p) {
+          fallback_repos <<- getOption("repos")
+          installed_state2 <<- union(installed_state2, p)
+        },
+        bioc_install_fn = function(p) {
+          fallback_bioc_mirror <<- getOption("BioC_mirror")
+          installed_state2 <<- union(installed_state2, p)
+        },
+        github_install_fn = function(url) {
+          installed_state2 <<- union(installed_state2, "compGenomRData")
+        },
+        sysname = "Linux",
+        machine = "x86_64",
+        os_release_path = os_release,
+        probe_url_fn = function(url, user_agent) FALSE,
+        bioc_version_fn = function() "3.22"
+      )
+    ),
+    warning = function(w) {
+      fallback_warnings <<- c(fallback_warnings, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
   )
   expect_identical(fallback_repos[["CRAN"]], "https://cloud.r-project.org")
   expect_null(fallback_bioc_mirror)
+  expect_length(fallback_warnings, 2L)
+  expect_match(fallback_warnings[1L], "p3m\\.dev.*binary CRAN.*noble.*cloud\\.r-project\\.org")
+  expect_match(fallback_warnings[2L], "p3m\\.dev.*binary Bioconductor.*noble.*3\\.22")
 
-  # 3. Custom CRAN mirror is preserved without clobbering
-  withr::local_options(list(repos = c(CRAN = "https://custom.mirror.example", extra = "https://extra.example")))
+  # 3. Custom CRAN mirror is preserved without clobbering (no CRAN probe or CRAN fallback warning)
+  withr::local_options(list(
+    repos = c(CRAN = "https://custom.mirror.example", extra = "https://extra.example"),
+    BioC_mirror = "https://custom.bioc.example"
+  ))
   installed_state3 <- character()
   custom_repos_seen <- NULL
   probed_cran <- FALSE
-  suppressMessages(
-    package_setup(
-      installed_fn = function() installed_state3,
-      cran_install_fn = function(p) {
-        custom_repos_seen <<- getOption("repos")
-        installed_state3 <<- union(installed_state3, p)
-      },
-      bioc_install_fn = function(p) installed_state3 <<- union(installed_state3, p),
-      github_install_fn = function(repo) installed_state3 <<- union(installed_state3, "compGenomRData"),
-      sysname = "Linux",
-      machine = "x86_64",
-      os_release_path = os_release,
-      probe_url_fn = function(url, user_agent) {
-        if (grepl("/cran/", url, fixed = TRUE)) probed_cran <<- TRUE
-        FALSE
-      },
-      bioc_version_fn = function() "3.22"
+  probed_bioc <- FALSE
+  expect_no_warning(
+    suppressMessages(
+      package_setup(
+        installed_fn = function() installed_state3,
+        cran_install_fn = function(p) {
+          custom_repos_seen <<- getOption("repos")
+          installed_state3 <<- union(installed_state3, p)
+        },
+        bioc_install_fn = function(p) installed_state3 <<- union(installed_state3, p),
+        github_install_fn = function(url) installed_state3 <<- union(installed_state3, "compGenomRData"),
+        sysname = "Linux",
+        machine = "x86_64",
+        os_release_path = os_release,
+        probe_url_fn = function(url, user_agent) {
+          if (grepl("/cran/", url, fixed = TRUE)) probed_cran <<- TRUE
+          if (grepl("/bioconductor/", url, fixed = TRUE)) probed_bioc <<- TRUE
+          FALSE
+        },
+        bioc_version_fn = function() "3.22"
+      )
     )
   )
   expect_false(probed_cran)
+  expect_false(probed_bioc)
   expect_identical(custom_repos_seen[["CRAN"]], "https://custom.mirror.example")
   expect_identical(custom_repos_seen[["extra"]], "https://extra.example")
 })
 
-test_that("package_setup default callbacks enforce non-interactive BiocManager and remotes flags", {
+test_that("package_setup default callbacks enforce non-interactive BiocManager and direct CDN remotes::install_url", {
+  withr::local_envvar(BIOL4315_COMPGENOMRDATA_URL = "")
+
   pkgs <- course_r_packages()
   installed_state <- c(pkgs$cran, pkgs$bioconductor[-1L])
   bioc_call <- NULL
@@ -329,10 +355,11 @@ test_that("package_setup default callbacks enforce non-interactive BiocManager a
     .package = "BiocManager"
   )
   local_mocked_bindings(
-    install_github = function(repo, upgrade = "default", ...) {
-      gh_call <<- list(repo = repo, upgrade = upgrade)
+    install_url = function(url, upgrade = "default", build = TRUE, ...) {
+      gh_call <<- list(url = url, upgrade = upgrade, build = build)
       installed_state <<- union(installed_state, "compGenomRData")
     },
+    install_github = function(...) stop("remotes::install_github must never be called"),
     .package = "remotes"
   )
 
@@ -350,8 +377,269 @@ test_that("package_setup default callbacks enforce non-interactive BiocManager a
   expect_identical(bioc_call$pkgs, pkgs$bioconductor[1L])
   expect_identical(bioc_call$update, FALSE)
   expect_identical(bioc_call$ask, FALSE)
-  expect_identical(gh_call$repo, "compgenomr/compGenomRData")
+  expect_identical(gh_call$url, pkgs$github_url)
   expect_identical(gh_call$upgrade, "never")
+  expect_identical(gh_call$build, FALSE)
+})
+
+test_that("resolve_compgenomrdata_url and package_setup honor BIOL4315_COMPGENOMRDATA_URL overrides", {
+  pkgs <- course_r_packages()
+  default_url <- pkgs$github_url
+
+  # Unset, empty, and whitespace-only fall back to default pinned CDN URL
+  withr::with_envvar(c(BIOL4315_COMPGENOMRDATA_URL = NA), {
+    res <- resolve_compgenomrdata_url()
+    expect_identical(res$url, default_url)
+    expect_false(res$is_override)
+    expect_identical(res$raw_override, NA_character_)
+  })
+
+  for (blank in c("", "   ", "\t\n ")) {
+    withr::with_envvar(c(BIOL4315_COMPGENOMRDATA_URL = blank), {
+      res <- resolve_compgenomrdata_url()
+      expect_identical(res$url, default_url)
+      expect_false(res$is_override)
+      expect_identical(res$raw_override, NA_character_)
+    })
+  }
+
+  # Remote mirror and file:// URLs are preserved verbatim after trimming
+  remote_mirror <- "https://lab-mirror.example.org/tarballs/compGenomRData.tar.gz"
+  withr::with_envvar(c(BIOL4315_COMPGENOMRDATA_URL = paste0("  ", remote_mirror, "  ")), {
+    res <- resolve_compgenomrdata_url()
+    expect_identical(res$url, remote_mirror)
+    expect_true(res$is_override)
+    expect_identical(res$raw_override, remote_mirror)
+  })
+
+  withr::with_envvar(c(BIOL4315_COMPGENOMRDATA_URL = "file:///opt/lab/compGenomRData.tar.gz"), {
+    res <- resolve_compgenomrdata_url()
+    expect_identical(res$url, "file:///opt/lab/compGenomRData.tar.gz")
+    expect_true(res$is_override)
+  })
+
+  # Local filesystem path is expanded and converted to file:///... URL
+  tmp_dir <- withr::local_tempdir()
+  local_tarball <- file.path(tmp_dir, "compGenomRData.tar.gz")
+  writeLines("stub tarball", local_tarball)
+  expected_norm <- normalizePath(local_tarball, winslash = "/", mustWork = FALSE)
+  expected_file_url <- paste0("file://", if (!startsWith(expected_norm, "/")) "/", expected_norm)
+
+  withr::with_envvar(c(BIOL4315_COMPGENOMRDATA_URL = local_tarball), {
+    res <- resolve_compgenomrdata_url()
+    expect_identical(res$url, expected_file_url)
+    expect_true(res$is_override)
+    expect_true(startsWith(res$url, "file:///"))
+  })
+
+  # Tilde path expansion also normalizes cleanly to file:///...
+  withr::with_envvar(c(HOME = tmp_dir, R_USER = tmp_dir, BIOL4315_COMPGENOMRDATA_URL = "~/compGenomRData.tar.gz"), {
+    res_tilde <- resolve_compgenomrdata_url()
+    expect_identical(res_tilde$url, expected_file_url)
+    expect_true(res_tilde$is_override)
+  })
+
+  # End-to-end package_setup() with remote override emits override message and calls remotes::install_url()
+  installed_remote <- c(pkgs$cran, pkgs$bioconductor)
+  seen_remote <- NULL
+  local_mocked_bindings(
+    install_url = function(url, upgrade = "default", build = TRUE, ...) {
+      seen_remote <<- list(url = url, upgrade = upgrade, build = build)
+      installed_remote <<- union(installed_remote, "compGenomRData")
+    },
+    install_github = function(...) stop("remotes::install_github must never be called"),
+    .package = "remotes"
+  )
+
+  msgs_remote <- character()
+  withr::with_envvar(c(BIOL4315_COMPGENOMRDATA_URL = remote_mirror), {
+    res_remote <- withCallingHandlers(
+      package_setup(
+        installed_fn = function() installed_remote,
+        cran_install_fn = function(p) stop("CRAN must not run"),
+        bioc_install_fn = function(p) stop("Bioconductor must not run"),
+        sysname = "Darwin",
+        machine = "arm64",
+        probe_url_fn = function(url, user_agent) FALSE
+      ),
+      message = function(m) {
+        msgs_remote <<- c(msgs_remote, conditionMessage(m))
+        invokeRestart("muffleMessage")
+      }
+    )
+  })
+  expect_true(res_remote$ok)
+  expect_identical(seen_remote$url, remote_mirror)
+  expect_identical(seen_remote$upgrade, "never")
+  expect_identical(seen_remote$build, FALSE)
+  expect_true(any(grepl("BIOL4315_COMPGENOMRDATA_URL", msgs_remote, fixed = TRUE)))
+  expect_true(any(grepl(remote_mirror, msgs_remote, fixed = TRUE)))
+
+  # End-to-end package_setup() with local path override converts to file:///... and emits override message
+  installed_local <- c(pkgs$cran, pkgs$bioconductor)
+  seen_local <- NULL
+  local_mocked_bindings(
+    install_url = function(url, upgrade = "default", build = TRUE, ...) {
+      seen_local <<- list(url = url, upgrade = upgrade, build = build)
+      installed_local <<- union(installed_local, "compGenomRData")
+    },
+    install_github = function(...) stop("remotes::install_github must never be called"),
+    .package = "remotes"
+  )
+
+  msgs_local <- character()
+  withr::with_envvar(c(BIOL4315_COMPGENOMRDATA_URL = local_tarball), {
+    res_local <- withCallingHandlers(
+      package_setup(
+        installed_fn = function() installed_local,
+        cran_install_fn = function(p) stop("CRAN must not run"),
+        bioc_install_fn = function(p) stop("Bioconductor must not run"),
+        sysname = "Darwin",
+        machine = "arm64",
+        probe_url_fn = function(url, user_agent) FALSE
+      ),
+      message = function(m) {
+        msgs_local <<- c(msgs_local, conditionMessage(m))
+        invokeRestart("muffleMessage")
+      }
+    )
+  })
+  expect_true(res_local$ok)
+  expect_identical(seen_local$url, expected_file_url)
+  expect_identical(seen_local$upgrade, "never")
+  expect_identical(seen_local$build, FALSE)
+  expect_true(any(grepl("BIOL4315_COMPGENOMRDATA_URL", msgs_local, fixed = TRUE)))
+  expect_true(any(grepl(expected_file_url, msgs_local, fixed = TRUE)))
+
+  # Whitespace-only env var falls back cleanly to default pinned CDN URL with no override message
+  installed_blank <- c(pkgs$cran, pkgs$bioconductor)
+  seen_blank <- NULL
+  local_mocked_bindings(
+    install_url = function(url, upgrade = "default", build = TRUE, ...) {
+      seen_blank <<- list(url = url, upgrade = upgrade, build = build)
+      installed_blank <<- union(installed_blank, "compGenomRData")
+    },
+    install_github = function(...) stop("remotes::install_github must never be called"),
+    .package = "remotes"
+  )
+
+  msgs_blank <- character()
+  withr::with_envvar(c(BIOL4315_COMPGENOMRDATA_URL = "   "), {
+    res_blank <- withCallingHandlers(
+      package_setup(
+        installed_fn = function() installed_blank,
+        cran_install_fn = function(p) stop("CRAN must not run"),
+        bioc_install_fn = function(p) stop("Bioconductor must not run"),
+        sysname = "Darwin",
+        machine = "arm64",
+        probe_url_fn = function(url, user_agent) FALSE
+      ),
+      message = function(m) {
+        msgs_blank <<- c(msgs_blank, conditionMessage(m))
+        invokeRestart("muffleMessage")
+      }
+    )
+  })
+  expect_true(res_blank$ok)
+  expect_identical(seen_blank$url, default_url)
+  expect_false(any(grepl("BIOL4315_COMPGENOMRDATA_URL", msgs_blank, fixed = TRUE)))
+})
+
+test_that("p3m.dev fallback warnings fire only on Ubuntu probe failure and never on non-Ubuntu/custom/no-op runs", {
+  withr::local_envvar(BIOL4315_COMPGENOMRDATA_URL = "")
+  withr::local_options(list(repos = c(CRAN = "@CRAN@"), BioC_mirror = NULL))
+
+  pkgs <- course_r_packages()
+  all_pkgs <- c(pkgs$cran, pkgs$bioconductor, pkgs$github_pkg)
+
+  os_ubuntu <- withr::local_tempfile()
+  writeLines(c("ID=ubuntu", "VERSION_CODENAME=noble"), os_ubuntu)
+
+  os_debian <- withr::local_tempfile()
+  writeLines(c("ID=debian", "VERSION_CODENAME=bookworm"), os_debian)
+
+  # 1. Ubuntu CRAN-only probe failure warns once (CRAN), Bioconductor skipped because installed
+  state_cran_only <- c(pkgs$cran[-1L], pkgs$bioconductor, pkgs$github_pkg)
+  expect_warning(
+    suppressMessages(
+      package_setup(
+        installed_fn = function() state_cran_only,
+        cran_install_fn = function(p) state_cran_only <<- union(state_cran_only, p),
+        sysname = "Linux",
+        machine = "x86_64",
+        os_release_path = os_ubuntu,
+        probe_url_fn = function(url, user_agent) FALSE,
+        bioc_version_fn = function() "3.22"
+      )
+    ),
+    "p3m\\.dev.*binary CRAN.*noble.*cloud\\.r-project\\.org"
+  )
+
+  # 2. Ubuntu Bioconductor-only probe failure (CRAN probe succeeds, BioC probe fails) warns once (Bioc)
+  state_bioc_only <- c(pkgs$cran, pkgs$bioconductor[-1L], pkgs$github_pkg)
+  expect_warning(
+    suppressMessages(
+      package_setup(
+        installed_fn = function() state_bioc_only,
+        bioc_install_fn = function(p) state_bioc_only <<- union(state_bioc_only, p),
+        sysname = "Linux",
+        machine = "x86_64",
+        os_release_path = os_ubuntu,
+        probe_url_fn = function(url, user_agent) grepl("/cran/", url, fixed = TRUE),
+        bioc_version_fn = function() "3.22"
+      )
+    ),
+    "p3m\\.dev.*binary Bioconductor.*noble.*3\\.22"
+  )
+
+  # 3. Non-Ubuntu Linux (Debian) -> zero p3m.dev warnings
+  state_deb <- pkgs$bioconductor
+  expect_no_warning(
+    suppressMessages(
+      package_setup(
+        installed_fn = function() state_deb,
+        cran_install_fn = function(p) state_deb <<- union(state_deb, p),
+        bioc_install_fn = function(p) state_deb <<- union(state_deb, p),
+        github_install_fn = function(url) state_deb <<- union(state_deb, "compGenomRData"),
+        sysname = "Linux",
+        machine = "x86_64",
+        os_release_path = os_debian,
+        probe_url_fn = function(url, user_agent) FALSE,
+        bioc_version_fn = function() "3.22"
+      )
+    )
+  )
+
+  # 4. macOS -> zero p3m.dev warnings
+  state_mac <- character()
+  expect_no_warning(
+    suppressMessages(
+      package_setup(
+        installed_fn = function() state_mac,
+        cran_install_fn = function(p) state_mac <<- union(state_mac, p),
+        bioc_install_fn = function(p) state_mac <<- union(state_mac, p),
+        github_install_fn = function(url) state_mac <<- union(state_mac, "compGenomRData"),
+        sysname = "Darwin",
+        machine = "arm64",
+        probe_url_fn = function(url, user_agent) FALSE,
+        bioc_version_fn = function() "3.22"
+      )
+    )
+  )
+
+  # 5. All packages already installed on Ubuntu -> zero probes, zero warnings
+  expect_no_warning(
+    suppressMessages(
+      package_setup(
+        installed_fn = function() all_pkgs,
+        sysname = "Linux",
+        machine = "x86_64",
+        os_release_path = os_ubuntu,
+        probe_url_fn = function(url, user_agent) stop("probe must not run when all installed"),
+        bioc_version_fn = function() "3.22"
+      )
+    )
+  )
 })
 
 test_that("package_setup reports partial failures with Linux apt-get hint and restores all 7 options", {

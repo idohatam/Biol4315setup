@@ -99,15 +99,17 @@ On supported Ubuntu releases (\code{resolute} and \code{noble} on \code{x86_64} 
 \code{aarch64}; \code{jammy} on \code{x86_64}), the R package installer runs a 5-second
 HTTP HEAD probe against Posit Package Manager (\code{p3m.dev}) to enable binary
 CRAN and \code{BioC_mirror} repositories when packages are missing and no custom
-mirror is configured, falling back to \verb{https://cloud.r-project.org} if
-unavailable. When all required R packages are already installed, the
-\code{p3m.dev} HTTP HEAD probe is skipped entirely. CRAN and Bioconductor
-installations use bounded \code{options(Ncpus = ...)} parallelism controlled by
-\code{ncpus}, GitHub \code{compgenomr/compGenomRData} is installed with
-\code{upgrade = "never"} and \code{build = FALSE} (bypassing \verb{R CMD build} tarball
-re-compression), and all modified R \code{options()} (including \code{Ncpus},
-\code{timeout}, \code{repos}, \code{BioC_mirror}, and \code{HTTPUserAgent}) are restored via
-\code{on.exit()}.
+mirror is configured, emitting a visible warning if a probe fails and
+falling back to \verb{https://cloud.r-project.org} or default Bioconductor source
+builds. When all required R packages are already installed, the \code{p3m.dev}
+HTTP HEAD probe is skipped entirely. CRAN and Bioconductor installations use
+bounded \code{options(Ncpus = ...)} parallelism controlled by \code{ncpus},
+\code{compGenomRData} is installed from a pinned direct GitHub CDN archive
+tarball via \code{remotes::install_url(..., upgrade = "never", build = FALSE)}
+(avoiding unauthenticated GitHub API rate limits and supporting an optional
+\code{BIOL4315_COMPGENOMRDATA_URL} override for remote mirrors or local lab
+tarballs), and all modified R \code{options()} (including \code{Ncpus}, \code{timeout},
+\code{repos}, \code{BioC_mirror}, and \code{HTTPUserAgent}) are restored via \code{on.exit()}.
 
 When \code{show_progress = TRUE}, progress is emitted as plain-newline
 \code{message()} output (\verb{[Step 1/6]}--\verb{[Step 6/6]} stage banners, counted

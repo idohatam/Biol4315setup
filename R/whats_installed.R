@@ -78,15 +78,17 @@
 #' `aarch64`; `jammy` on `x86_64`), the R package installer runs a 5-second
 #' HTTP HEAD probe against Posit Package Manager (`p3m.dev`) to enable binary
 #' CRAN and `BioC_mirror` repositories when packages are missing and no custom
-#' mirror is configured, falling back to `https://cloud.r-project.org` if
-#' unavailable. When all required R packages are already installed, the
-#' `p3m.dev` HTTP HEAD probe is skipped entirely. CRAN and Bioconductor
-#' installations use bounded `options(Ncpus = ...)` parallelism controlled by
-#' `ncpus`, GitHub `compgenomr/compGenomRData` is installed with
-#' `upgrade = "never"` and `build = FALSE` (bypassing `R CMD build` tarball
-#' re-compression), and all modified R `options()` (including `Ncpus`,
-#' `timeout`, `repos`, `BioC_mirror`, and `HTTPUserAgent`) are restored via
-#' `on.exit()`.
+#' mirror is configured, emitting a visible warning if a probe fails and
+#' falling back to `https://cloud.r-project.org` or default Bioconductor source
+#' builds. When all required R packages are already installed, the `p3m.dev`
+#' HTTP HEAD probe is skipped entirely. CRAN and Bioconductor installations use
+#' bounded `options(Ncpus = ...)` parallelism controlled by `ncpus`,
+#' `compGenomRData` is installed from a pinned direct GitHub CDN archive
+#' tarball via `remotes::install_url(..., upgrade = "never", build = FALSE)`
+#' (avoiding unauthenticated GitHub API rate limits and supporting an optional
+#' `BIOL4315_COMPGENOMRDATA_URL` override for remote mirrors or local lab
+#' tarballs), and all modified R `options()` (including `Ncpus`, `timeout`,
+#' `repos`, `BioC_mirror`, and `HTTPUserAgent`) are restored via `on.exit()`.
 #'
 #' When `show_progress = TRUE`, progress is emitted as plain-newline
 #' `message()` output (`[Step 1/6]`--`[Step 6/6]` stage banners, counted

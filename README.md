@@ -112,11 +112,15 @@ rm -f rstudio-server-*.deb
 
 ## Installation
 
-Install `Biol4315setup` from GitHub using `remotes` (run inside your macOS RStudio/R session, native Linux RStudio/R session, or WSL2 Ubuntu **RStudio Server** at `http://localhost:8787` — never under `sudo R`):
+Install `Biol4315setup` directly from its pinned GitHub release archive tarball using `remotes::install_url()` (avoiding unauthenticated GitHub API rate limits on shared campus Wi-Fi; run inside your macOS RStudio/R session, native Linux RStudio/R session, or WSL2 Ubuntu **RStudio Server** at `http://localhost:8787` — never under `sudo R`):
 
 ```r
 install.packages("remotes")
-remotes::install_github("idohatam/Biol4315setup")
+remotes::install_url(
+  "https://github.com/idohatam/Biol4315setup/archive/refs/tags/v0.3.0.tar.gz",
+  upgrade = "never",
+  build = FALSE
+)
 ```
 
 ---
@@ -130,7 +134,7 @@ The package provides a single exported function, `conda_whats_installed()`, whic
 3. **Creates the dedicated `biol4315` Conda environment**: installs the 5 core CLI tools (`hisat2`, `samtools`, `bowtie2`, `bwa`, `wget`) using `--override-channels -c conda-forge -c bioconda` and writes an environment-local `.condarc` (`channel_priority: strict`).
 4. **Persists `PATH` for RStudio/Positron**: writes an idempotent managed block to `~/.Renviron` (prepending on macOS and appending on Linux/WSL2 so Conda toolchains do not interfere with Linux R package compilation; `LD_LIBRARY_PATH` is never set) and updates the active R session `PATH` immediately.
 5. **Initializes your terminal shell**: runs `conda init` for `zsh` (macOS) or `bash` (Linux/WSL2) when `update_shell_rc = TRUE` so `conda activate biol4315` works in new terminals.
-6. **Installs course R packages**: installs missing CRAN and Bioconductor packages using bounded `options(Ncpus = ...)` parallel workers (up to `4L`, automatically respecting CPU/cgroup/RAM limits and `MAKEFLAGS`), and installs GitHub `compgenomr/compGenomRData` with `build = FALSE` (bypassing tarball re-compression). On supported Ubuntu releases, automatically probes Posit Package Manager (`p3m.dev`) for precompiled binary CRAN and Bioconductor packages when packages are missing (skipping the probe when all required R packages are already installed, and falling back to `https://cloud.r-project.org` if unreachable).
+6. **Installs course R packages**: installs missing CRAN and Bioconductor packages using bounded `options(Ncpus = ...)` parallel workers (up to `4L`, automatically respecting CPU/cgroup/RAM limits and `MAKEFLAGS`), and installs `compGenomRData` from a pinned direct GitHub CDN archive tarball via `remotes::install_url(..., upgrade = "never", build = FALSE)` (avoiding unauthenticated GitHub API rate limits on shared campus NATs, with optional `BIOL4315_COMPGENOMRDATA_URL` environment variable override for local lab tarballs or alternate mirrors). On supported Ubuntu releases, automatically probes Posit Package Manager (`p3m.dev`) for precompiled binary CRAN and Bioconductor packages when packages are missing (skipping the probe when all required R packages are already installed, and emitting a visible warning if a probe fails and falls back to `https://cloud.r-project.org` or default Bioconductor source builds).
 
 During execution, `conda_whats_installed()` prints plain-newline progress notices via `message()` (`[Step 1/6]`–`[Step 6/6]` stage banners, counted package summaries, and elapsed-time notices such as `done in XX.Xs`, with zero carriage returns or ANSI escape codes). Pass `show_progress = FALSE` to silence informational progress notices while keeping warnings and errors intact.
 

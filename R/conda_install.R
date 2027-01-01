@@ -1,16 +1,54 @@
-#' Download a File Using `curl` or `utils::download.file`
+#' Download a File Using `curl` or `utils::download.file` with Bounded Retries
+#'
+#' Downloads `url` to `destfile` with bounded exponential-backoff retries,
+#' deleting partial downloads before retrying. When `use_curl_pkg = TRUE`,
+#' configures explicit connect and low-speed stall timeouts on a `curl` handle;
+#' otherwise falls back to `utils::download.file()` with a 600-second timeout
+#' floor.
 #'
 #' @param url Character scalar source URL.
 #' @param destfile Character scalar destination path.
+#' @param max_attempts Positive integer scalar total download attempts
+#'   (default: `3L`, i.e. 1 initial try + 2 retries).
+#' @param backoff_base Non-negative numeric scalar base delay in seconds for
+#'   exponential backoff `backoff_base * 2^(attempt - 1)` (default: `2`).
+#' @param connect_timeout Positive integer scalar `curl` connect timeout in
+#'   seconds (default: `30L`).
+#' @param low_speed_limit Positive integer scalar `curl` minimum transfer rate
+#'   in bytes/second before triggering a stall abort (default: `1024L`).
+#' @param low_speed_time Positive integer scalar `curl` stall duration in
+#'   seconds below `low_speed_limit` before aborting (default: `60L`).
+#' @param use_curl_pkg Logical scalar indicating whether to use the `curl` R
+#'   package when available (default: `requireNamespace("curl", quietly = TRUE)`).
+#' @param sleep_fn Function called between retries with delay in seconds
+#'   (default: `Sys.sleep`).
 #'
 #' @return Invisibly returns `destfile`.
 #'
 #' @keywords internal
 #' @noRd
-default_download_file <- function(url, destfile) {
-  if (requireNamespace("curl", quietly = TRUE)) {
-    curl::curl_download(url = url, destfile = destfile)
-  } else {
+default_download_file <- function(url,
+                                  destfile,
+                                  max_attempts = 3L,
+                                  backoff_base = 2,
+                                  connect_timeout = 30L,
+                                  low_speed_limit = 1024L,
+                                  low_speed_time = 60L,
+                                  use_curl_pkg = requireNamespace("curl", quietly = TRUE),
+                                  sleep_fn = Sys.sleep) {
+  if (!is.numeric(max_attempts) || length(max_attempts) != 1L ||
+      !is.finite(max_attempts) || max_attempts < 1 ||
+      max_attempts != floor(max_attempts)) {
+    stop("'max_attempts' must be a single finite positive integer (>= 1).", call. = FALSE)
+  }
+  max_attempts <- as.integer(max_attempts)
+
+  if (!is.numeric(backoff_base) || length(backoff_base) != 1L ||
+      !is.finite(backoff_base) || backoff_base < 0) {
+    stop("'backoff_base' must be a single finite non-negative number (>= 0).", call. = FALSE)
+  }
+
+  download_with_utils <- function() {
     old_opts <- options("timeout")
     on.exit(options(old_opts), add = TRUE)
     cur_timeout <- suppressWarnings(as.numeric(getOption("timeout", 60)))
@@ -23,7 +61,62 @@ default_download_file <- function(url, destfile) {
       stop(sprintf("utils::download.file() exited with status %s.", status), call. = FALSE)
     }
   }
-  invisible(destfile)
+
+  last_err <- NULL
+  for (attempt in seq_len(max_attempts)) {
+    ok <- tryCatch(
+      {
+        if (isTRUE(use_curl_pkg)) {
+          h <- curl::new_handle(
+            followlocation = TRUE,
+            connecttimeout = as.integer(connect_timeout),
+            low_speed_limit = as.integer(low_speed_limit),
+            low_speed_time = as.integer(low_speed_time)
+          )
+          curl::curl_download(url = url, destfile = destfile, handle = h)
+        } else {
+          download_with_utils()
+        }
+        TRUE
+      },
+      error = function(e) {
+        last_err <<- conditionMessage(e)
+        unlink(destfile, force = TRUE)
+        FALSE
+      }
+    )
+
+    if (isTRUE(ok)) {
+      return(invisible(destfile))
+    }
+
+    if (attempt < max_attempts) {
+      delay <- backoff_base * (2^(attempt - 1L))
+      message(
+        sprintf(
+          "Download attempt %d/%d failed (%s); retrying in %gs...",
+          attempt,
+          max_attempts,
+          last_err,
+          delay
+        )
+      )
+      sleep_fn(delay)
+    }
+  }
+
+  stop(
+    sprintf(
+      paste0(
+        "Download failed after %d attempt(s) for '%s': %s. ",
+        "Check your Wi-Fi/network connection and re-run setup."
+      ),
+      max_attempts,
+      url,
+      last_err
+    ),
+    call. = FALSE
+  )
 }
 
 #' Download and Install Miniforge3 into a Target Prefix

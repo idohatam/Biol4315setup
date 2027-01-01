@@ -663,7 +663,8 @@ test_that("package_setup skips all P3M HTTP HEAD probes when all course packages
 test_that("package_setup supports partial-install resume for GitHub-only and Bioconductor-only gaps", {
   withr::local_envvar(
     MAKEFLAGS = "",
-    R_MAKEVARS_USER = file.path(withr::local_tempdir(), "nonexistent-makevars")
+    R_MAKEVARS_USER = file.path(withr::local_tempdir(), "nonexistent-makevars"),
+    BIOL4315_COMPGENOMRDATA_URL = ""
   )
   withr::local_options(list(
     repos = c(CRAN = "@CRAN@"),
@@ -683,32 +684,35 @@ test_that("package_setup supports partial-install resume for GitHub-only and Bio
   state_gh <- c(pkgs$cran, pkgs$bioconductor)
   cran_called <- FALSE
   bioc_called <- FALSE
-  gh_repo_seen <- NULL
+  gh_url_seen <- NULL
 
-  res_gh <- suppressMessages(
-    package_setup(
-      installed_fn = function() state_gh,
-      cran_install_fn = function(p) {
-        cran_called <<- TRUE
-      },
-      bioc_install_fn = function(p) {
-        bioc_called <<- TRUE
-      },
-      github_install_fn = function(repo) {
-        gh_repo_seen <<- repo
-        state_gh <<- union(state_gh, "compGenomRData")
-      },
-      sysname = "Linux",
-      machine = "x86_64",
-      os_release_path = os_release,
-      probe_url_fn = function(url, user_agent) FALSE,
-      bioc_version_fn = function() "3.22"
-    )
+  expect_warning(
+    res_gh <- suppressMessages(
+      package_setup(
+        installed_fn = function() state_gh,
+        cran_install_fn = function(p) {
+          cran_called <<- TRUE
+        },
+        bioc_install_fn = function(p) {
+          bioc_called <<- TRUE
+        },
+        github_install_fn = function(url) {
+          gh_url_seen <<- url
+          state_gh <<- union(state_gh, "compGenomRData")
+        },
+        sysname = "Linux",
+        machine = "x86_64",
+        os_release_path = os_release,
+        probe_url_fn = function(url, user_agent) FALSE,
+        bioc_version_fn = function() "3.22"
+      )
+    ),
+    "p3m\\.dev.*binary CRAN"
   )
 
   expect_false(cran_called)
   expect_false(bioc_called)
-  expect_identical(gh_repo_seen, "compgenomr/compGenomRData")
+  expect_identical(gh_url_seen, pkgs$github_url)
   expect_true(res_gh$ok)
   expect_identical(res_gh$status, "installed")
   expect_identical(res_gh$already_installed, c(pkgs$cran, pkgs$bioconductor))
@@ -734,7 +738,7 @@ test_that("package_setup supports partial-install resume for GitHub-only and Bio
         bioc_mirror_seen <<- getOption("BioC_mirror")
         state_bioc <<- union(state_bioc, p)
       },
-      github_install_fn = function(repo) {
+      github_install_fn = function(url) {
         gh_called2 <<- TRUE
       },
       sysname = "Linux",
@@ -755,10 +759,11 @@ test_that("package_setup supports partial-install resume for GitHub-only and Bio
   expect_length(res_bioc$all_failed, 0L)
 })
 
-test_that("package_setup default remotes::install_github path passes build = FALSE and upgrade = 'never'", {
+test_that("package_setup default remotes::install_url path uses pinned CDN URL with build = FALSE and upgrade = 'never'", {
   withr::local_envvar(
     MAKEFLAGS = "",
-    R_MAKEVARS_USER = file.path(withr::local_tempdir(), "nonexistent-makevars")
+    R_MAKEVARS_USER = file.path(withr::local_tempdir(), "nonexistent-makevars"),
+    BIOL4315_COMPGENOMRDATA_URL = ""
   )
   withr::local_options(list(Ncpus = NULL))
   local_mocked_bindings(
@@ -771,10 +776,11 @@ test_that("package_setup default remotes::install_github path passes build = FAL
   gh_args <- NULL
 
   local_mocked_bindings(
-    install_github = function(repo, upgrade = "default", build = TRUE, ...) {
-      gh_args <<- list(repo = repo, upgrade = upgrade, build = build)
+    install_url = function(url, upgrade = "default", build = TRUE, ...) {
+      gh_args <<- list(url = url, upgrade = upgrade, build = build)
       installed_state <<- union(installed_state, "compGenomRData")
     },
+    install_github = function(...) stop("remotes::install_github must never be called"),
     .package = "remotes"
   )
 
@@ -790,7 +796,7 @@ test_that("package_setup default remotes::install_github path passes build = FAL
   )
 
   expect_true(res$ok)
-  expect_identical(gh_args$repo, "compgenomr/compGenomRData")
+  expect_identical(gh_args$url, pkgs$github_url)
   expect_identical(gh_args$upgrade, "never")
   expect_identical(gh_args$build, FALSE)
 })

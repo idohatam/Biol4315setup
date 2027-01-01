@@ -579,3 +579,242 @@ test_that("conda_whats_installed returns structured v0.2.0 schema on pass and pa
   expect_false(report_fail$r_packages$ok)
   expect_identical(report_fail$r_packages$all_failed, "vegan")
 })
+
+test_that("default_download_file validates retry parameters and configures curl timeouts with retries", {
+  tmp_dir <- withr::local_tempdir()
+  dest <- file.path(tmp_dir, "Miniforge3.sh")
+  test_url <- "https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-x86_64.sh"
+
+  # Parameter validation
+  for (bad_attempts in list(0, -1, 1.5, NA_integer_, Inf, "3", c(1, 2))) {
+    expect_error(
+      default_download_file(test_url, dest, max_attempts = bad_attempts),
+      "'max_attempts' must be a single finite positive integer",
+      fixed = TRUE
+    )
+  }
+  for (bad_backoff in list(-0.5, NA_real_, Inf, "2", c(1, 2))) {
+    expect_error(
+      default_download_file(test_url, dest, backoff_base = bad_backoff),
+      "'backoff_base' must be a single finite non-negative number",
+      fixed = TRUE
+    )
+  }
+
+  # 1. curl path succeeds on attempt 1 and passes followlocation + connect/stall timeouts
+  captured_handle <- NULL
+  captured_dl <- NULL
+  sleeps <- numeric()
+  local_mocked_bindings(
+    new_handle = function(...) {
+      captured_handle <<- list(...)
+      structure(list(), class = "curl_handle")
+    },
+    curl_download = function(url, destfile, handle = NULL, ...) {
+      captured_dl <<- list(url = url, destfile = destfile, handle = handle)
+      writeLines("ok installer", destfile)
+      destfile
+    },
+    .package = "curl"
+  )
+
+  ret1 <- default_download_file(
+    url = test_url,
+    destfile = dest,
+    use_curl_pkg = TRUE,
+    sleep_fn = function(s) sleeps <<- c(sleeps, s)
+  )
+  expect_identical(ret1, dest)
+  expect_true(file.exists(dest))
+  expect_length(sleeps, 0L)
+  expect_true(captured_handle$followlocation)
+  expect_identical(captured_handle$connecttimeout, 30L)
+  expect_identical(captured_handle$low_speed_limit, 1024L)
+  expect_identical(captured_handle$low_speed_time, 60L)
+  expect_identical(captured_dl$url, test_url)
+  expect_identical(captured_dl$destfile, dest)
+
+  # 2. Transient failure on attempt 1 deletes partial destfile, sleeps backoff_base, succeeds on attempt 2
+  dest2 <- file.path(tmp_dir, "Miniforge3-attempt2.sh")
+  attempt_n <- 0L
+  existed_on_retry <- NA
+  sleeps2 <- numeric()
+  msgs2 <- character()
+  local_mocked_bindings(
+    new_handle = function(...) structure(list(), class = "curl_handle"),
+    curl_download = function(url, destfile, handle = NULL, ...) {
+      attempt_n <<- attempt_n + 1L
+      if (attempt_n == 1L) {
+        writeLines("corrupt partial", destfile)
+        stop("Recv failure: Connection reset by peer")
+      }
+      existed_on_retry <<- file.exists(destfile)
+      writeLines("complete installer", destfile)
+      destfile
+    },
+    .package = "curl"
+  )
+
+  ret2 <- withCallingHandlers(
+    default_download_file(
+      url = test_url,
+      destfile = dest2,
+      max_attempts = 3L,
+      backoff_base = 2,
+      use_curl_pkg = TRUE,
+      sleep_fn = function(s) sleeps2 <<- c(sleeps2, s)
+    ),
+    message = function(m) {
+      msgs2 <<- c(msgs2, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    }
+  )
+  expect_identical(ret2, dest2)
+  expect_identical(attempt_n, 2L)
+  expect_false(existed_on_retry)
+  expect_identical(sleeps2, 2)
+  expect_length(msgs2, 1L)
+  expect_match(msgs2[1L], "attempt 1/3 failed.*retrying in 2s")
+  expect_identical(readLines(dest2), "complete installer")
+
+  # 3. Succeeds on attempt 3 with exponential backoff delays (2, 4)
+  dest3 <- file.path(tmp_dir, "Miniforge3-attempt3.sh")
+  attempt_n3 <- 0L
+  sleeps3 <- numeric()
+  local_mocked_bindings(
+    new_handle = function(...) structure(list(), class = "curl_handle"),
+    curl_download = function(url, destfile, handle = NULL, ...) {
+      attempt_n3 <<- attempt_n3 + 1L
+      if (attempt_n3 < 3L) {
+        writeLines("partial", destfile)
+        stop("Operation too slow")
+      }
+      expect_false(file.exists(destfile))
+      writeLines("ok on 3", destfile)
+      destfile
+    },
+    .package = "curl"
+  )
+
+  ret3 <- suppressMessages(
+    default_download_file(
+      url = test_url,
+      destfile = dest3,
+      max_attempts = 3L,
+      backoff_base = 2,
+      use_curl_pkg = TRUE,
+      sleep_fn = function(s) sleeps3 <<- c(sleeps3, s)
+    )
+  )
+  expect_identical(ret3, dest3)
+  expect_identical(attempt_n3, 3L)
+  expect_identical(sleeps3, c(2, 4))
+
+  # 4. Exhausted retries delete final partial file and stop with actionable context
+  dest_fail <- file.path(tmp_dir, "Miniforge3-fail.sh")
+  attempt_fail <- 0L
+  sleeps_fail <- numeric()
+  local_mocked_bindings(
+    new_handle = function(...) structure(list(), class = "curl_handle"),
+    curl_download = function(url, destfile, handle = NULL, ...) {
+      attempt_fail <<- attempt_fail + 1L
+      writeLines("partial", destfile)
+      stop(sprintf("timeout #%d", attempt_fail))
+    },
+    .package = "curl"
+  )
+
+  err_fail <- expect_error(
+    suppressMessages(
+      default_download_file(
+        url = test_url,
+        destfile = dest_fail,
+        max_attempts = 3L,
+        backoff_base = 2,
+        use_curl_pkg = TRUE,
+        sleep_fn = function(s) sleeps_fail <<- c(sleeps_fail, s)
+      )
+    ),
+    "Download failed after 3 attempt\\(s\\)"
+  )
+  expect_identical(attempt_fail, 3L)
+  expect_identical(sleeps_fail, c(2, 4))
+  expect_false(file.exists(dest_fail))
+  expect_match(conditionMessage(err_fail), test_url, fixed = TRUE)
+  expect_match(conditionMessage(err_fail), "timeout #3", fixed = TRUE)
+  expect_match(conditionMessage(err_fail), "Wi-Fi/network", fixed = TRUE)
+})
+
+test_that("default_download_file utils::download.file fallback retries and restores timeout option", {
+  tmp_dir <- withr::local_tempdir()
+  dest <- file.path(tmp_dir, "utils-dl.sh")
+  test_url <- "https://example.org/Miniforge3.sh"
+
+  withr::local_options(list(timeout = 45))
+
+  # Attempt 1 returns non-zero status (with partial file); attempt 2 succeeds
+  calls <- 0L
+  seen_timeouts <- numeric()
+  existed_on_second <- NA
+  sleeps <- numeric()
+  local_mocked_bindings(
+    download.file = function(url, destfile, mode, quiet, ...) {
+      calls <<- calls + 1L
+      seen_timeouts <<- c(seen_timeouts, getOption("timeout"))
+      if (calls == 1L) {
+        writeLines("partial utils", destfile)
+        return(1L)
+      }
+      existed_on_second <<- file.exists(destfile)
+      writeLines("ok utils", destfile)
+      0L
+    },
+    .package = "utils"
+  )
+
+  ret <- suppressMessages(
+    default_download_file(
+      url = test_url,
+      destfile = dest,
+      max_attempts = 3L,
+      backoff_base = 1.5,
+      use_curl_pkg = FALSE,
+      sleep_fn = function(s) sleeps <<- c(sleeps, s)
+    )
+  )
+  expect_identical(ret, dest)
+  expect_identical(calls, 2L)
+  expect_identical(seen_timeouts, c(600, 600))
+  expect_false(existed_on_second)
+  expect_identical(sleeps, 1.5)
+  expect_identical(getOption("timeout"), 45)
+
+  # Exhausted utils::download.file failures restore timeout and clean up destfile
+  dest_fail <- file.path(tmp_dir, "utils-fail.sh")
+  sleeps_fail <- numeric()
+  local_mocked_bindings(
+    download.file = function(url, destfile, mode, quiet, ...) {
+      writeLines("bad partial", destfile)
+      2L
+    },
+    .package = "utils"
+  )
+
+  err <- expect_error(
+    suppressMessages(
+      default_download_file(
+        url = test_url,
+        destfile = dest_fail,
+        max_attempts = 2L,
+        backoff_base = 1,
+        use_curl_pkg = FALSE,
+        sleep_fn = function(s) sleeps_fail <<- c(sleeps_fail, s)
+      )
+    ),
+    "Download failed after 2 attempt\\(s\\)"
+  )
+  expect_identical(sleeps_fail, 1)
+  expect_false(file.exists(dest_fail))
+  expect_match(conditionMessage(err), "exited with status 2", fixed = TRUE)
+  expect_identical(getOption("timeout"), 45)
+})

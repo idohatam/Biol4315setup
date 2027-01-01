@@ -1,7 +1,7 @@
 #' Return Required Course R Packages by Repository Source
 #'
-#' @return A named list with elements `cran`, `bioconductor`, `github_repo`, and
-#'   `github_pkg`.
+#' @return A named list with elements `cran`, `bioconductor`, `github_repo`,
+#'   `github_pkg`, and `github_url`.
 #'
 #' @keywords internal
 #' @noRd
@@ -18,7 +18,51 @@ course_r_packages <- function() {
       "Biostrings", "phyloseq"
     ),
     github_repo = "compgenomr/compGenomRData",
-    github_pkg = "compGenomRData"
+    github_pkg = "compGenomRData",
+    github_url = "https://github.com/compgenomr/compGenomRData/archive/24484cb77631e1123ead6c329b9d62c160e600c6.tar.gz"
+  )
+}
+
+#' Resolve `compGenomRData` Tarball URL with Optional Environment Override
+#'
+#' Checks the `BIOL4315_COMPGENOMRDATA_URL` environment variable (trimmed).
+#' When unset or empty/whitespace-only, returns the pinned direct GitHub CDN
+#' archive tarball URL (`default_url`). When set to a remote or `file://` URL
+#' (`http://`, `https://`, `ftp://`, `file://`), returns it verbatim; otherwise
+#' expands `~`, normalizes path separators, and converts the local path to a
+#' `file://` URL for pre-staged lab tarballs.
+#'
+#' @param default_url Character scalar fallback tarball URL
+#'   (default: `course_r_packages()$github_url`).
+#' @param env_var Character scalar environment variable name
+#'   (default: `"BIOL4315_COMPGENOMRDATA_URL"`).
+#'
+#' @return A named list with elements `url`, `is_override`, and `raw_override`.
+#'
+#' @keywords internal
+#' @noRd
+resolve_compgenomrdata_url <- function(default_url = course_r_packages()$github_url,
+                                       env_var = "BIOL4315_COMPGENOMRDATA_URL") {
+  raw_val <- trimws(Sys.getenv(env_var, unset = ""))
+  if (!nzchar(raw_val)) {
+    return(list(
+      url = default_url,
+      is_override = FALSE,
+      raw_override = NA_character_
+    ))
+  }
+
+  if (grepl("^(https?|ftp|file)://", raw_val, ignore.case = TRUE)) {
+    resolved <- raw_val
+  } else {
+    p <- normalizePath(path.expand(raw_val), winslash = "/", mustWork = FALSE)
+    resolved <- paste0("file://", if (!startsWith(p, "/")) "/", p)
+  }
+
+  list(
+    url = resolved,
+    is_override = TRUE,
+    raw_override = raw_val
   )
 }
 
@@ -259,15 +303,18 @@ resolve_cran_repos <- function(repos = getOption("repos"),
 #' Checks installed packages once per stage, skips Posit Package Manager
 #' (`p3m.dev`) HTTP HEAD probes when all required packages are already
 #' installed, configures Ubuntu `p3m.dev` binary CRAN and `BioC_mirror`
-#' repositories when reachable on supported Ubuntu releases, installs only
+#' repositories when reachable on supported Ubuntu releases (emitting a visible
+#' warning when a probe fails and falls back to source builds), installs only
 #' missing CRAN and Bioconductor packages with bounded `options(Ncpus = ...)`
 #' parallelism (via `resolve_ncpus()`) and an 1800-second download timeout
-#' floor, installs GitHub `compgenomr/compGenomRData` with `upgrade = "never"`
-#' and `build = FALSE` (bypassing `R CMD build` tarball re-compression), emits
-#' plain-newline `message()` progress notices when `show_progress = TRUE`,
-#' restores all modified R `options()` (including `Ncpus` and `timeout`) via
-#' `on.exit()`, and returns a structured status report detailing
-#' already-installed, newly-installed, and failed packages.
+#' floor, installs `compGenomRData` from a pinned direct GitHub CDN tarball URL
+#' via `remotes::install_url(..., upgrade = "never", build = FALSE)` (avoiding
+#' unauthenticated `api.github.com` rate limits and supporting an optional
+#' `BIOL4315_COMPGENOMRDATA_URL` override for remote mirrors or local lab
+#' tarballs), emits plain-newline `message()` progress notices when
+#' `show_progress = TRUE`, restores all modified R `options()` (including
+#' `Ncpus` and `timeout`) via `on.exit()`, and returns a structured status
+#' report detailing already-installed, newly-installed, and failed packages.
 #'
 #' @param installed_fn Function returning a character vector of currently
 #'   installed package names (default: `rownames(utils::installed.packages())`).
@@ -275,8 +322,8 @@ resolve_cran_repos <- function(repos = getOption("repos"),
 #'   signature `function(pkgs)`.
 #' @param bioc_install_fn Optional installer function for Bioconductor packages
 #'   with signature `function(pkgs)`.
-#' @param github_install_fn Optional installer function for GitHub repositories
-#'   with signature `function(repo)`.
+#' @param github_install_fn Optional installer function for the GitHub tarball
+#'   URL with signature `function(url)`.
 #' @param sysname Character scalar operating system name
 #'   (default: `Sys.info()[["sysname"]]`).
 #' @param machine Character scalar CPU architecture
@@ -343,7 +390,7 @@ package_setup <- function(installed_fn = function() rownames(utils::installed.pa
   pkgs <- course_r_packages()
   cran_pkgs <- pkgs$cran
   bioc_pkgs <- pkgs$bioconductor
-  github_repo <- pkgs$github_repo
+  github_url <- pkgs$github_url
   github_pkg <- pkgs$github_pkg
   all_required <- c(cran_pkgs, bioc_pkgs, github_pkg)
 
@@ -354,11 +401,11 @@ package_setup <- function(installed_fn = function() rownames(utils::installed.pa
     bioc_install_fn <- function(p) BiocManager::install(p, update = FALSE, ask = FALSE)
   }
   if (is.null(github_install_fn)) {
-    github_install_fn <- function(repo) {
+    github_install_fn <- function(url) {
       if (!requireNamespace("remotes", quietly = TRUE)) {
         utils::install.packages("remotes")
       }
-      remotes::install_github(repo, upgrade = "never", build = FALSE)
+      remotes::install_url(url, upgrade = "never", build = FALSE)
     }
   }
 
@@ -408,6 +455,17 @@ package_setup <- function(installed_fn = function() rownames(utils::installed.pa
       if (call_probe(cran_probe_url)) {
         cran_default <- sprintf("https://p3m.dev/cran/__linux__/%s/latest", ubuntu_codename)
         p3m_cran_used <- TRUE
+      } else {
+        warning(
+          sprintf(
+            paste0(
+              "Posit Package Manager (p3m.dev) binary CRAN probe failed for Ubuntu '%s'; ",
+              "falling back to 'https://cloud.r-project.org' (source builds may take significantly longer)."
+            ),
+            ubuntu_codename
+          ),
+          call. = FALSE
+        )
       }
     }
 
@@ -516,6 +574,18 @@ package_setup <- function(installed_fn = function() rownames(utils::installed.pa
             ),
             show_progress = show_progress
           )
+        } else {
+          warning(
+            sprintf(
+              paste0(
+                "Posit Package Manager (p3m.dev) binary Bioconductor probe failed for Ubuntu '%s' (BioC %s); ",
+                "falling back to default Bioconductor source builds (installation may take significantly longer)."
+              ),
+              ubuntu_codename,
+              bioc_ver
+            ),
+            call. = FALSE
+          )
         }
       }
     }
@@ -572,17 +642,28 @@ package_setup <- function(installed_fn = function() rownames(utils::installed.pa
   failed_github <- character()
   missing_github <- setdiff(github_pkg, installed_now)
   if (length(missing_github) > 0L) {
+    gh_source <- resolve_compgenomrdata_url(default_url = github_url)
+    gh_url <- gh_source$url
+    if (isTRUE(gh_source$is_override)) {
+      message(
+        sprintf(
+          "Using BIOL4315_COMPGENOMRDATA_URL override for '%s': %s",
+          github_pkg,
+          gh_url
+        )
+      )
+    }
     t_gh <- proc.time()[["elapsed"]]
     emit_progress_notice(
       sprintf(
         "Installing 1/1 GitHub package '%s' from '%s'; this may take a few minutes...",
         github_pkg,
-        github_repo
+        gh_url
       ),
       show_progress = show_progress
     )
     tryCatch(
-      github_install_fn(github_repo),
+      github_install_fn(gh_url),
       error = function(e) {
         warning(sprintf("Error while installing '%s': %s", github_pkg, conditionMessage(e)), call. = FALSE)
       }
