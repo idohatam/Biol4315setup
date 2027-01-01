@@ -56,6 +56,10 @@ test_that("conda_whats_installed fails fast on native Windows with zero downstre
       downstream_calls <<- c(downstream_calls, "resolve_platform")
       stop("resolve_platform should not be called")
     },
+    run_preflight_checks = function(...) {
+      downstream_calls <<- c(downstream_calls, "run_preflight_checks")
+      stop("run_preflight_checks should not be called")
+    },
     find_conda_prefix = function(...) {
       downstream_calls <<- c(downstream_calls, "find_conda_prefix")
       stop("find_conda_prefix should not be called")

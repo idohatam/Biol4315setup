@@ -117,12 +117,17 @@ package notices, and elapsed-time summaries) with zero carriage returns
 (\verb{\\r}) or ANSI escape sequences so logs stay readable in RStudio, Positron,
 terminals, and CI.
 
-Under WSL, non-blocking warnings are emitted if WSL1 is detected or if the
+During \verb{[Step 1/6]}, fast read-only preflight checks emit non-blocking
+warnings if R is older than \verb{4.6.0}, macOS Xcode Command Line Tools are
+missing, Linux/WSL2 \code{apt} toolchain or runtime libraries are missing, R is
+running as \code{root} / \verb{sudo R}, or free disk space is below \code{3.0} GiB. Under
+WSL, non-blocking warnings are also emitted if WSL1 is detected or if the
 target Conda \code{prefix} points to a Windows NTFS mount (\verb{/mnt/*}). Critical
 failures during OS verification, platform resolution, Miniforge3
 installation, or Conda environment creation raise errors via \code{stop()}.
 Partial R package, \code{PATH}, or shell initialization issues emit warnings and
-set \code{ok = FALSE} in the returned summary list.
+set \code{ok = FALSE} in the returned summary list. For a strictly read-only
+environment diagnostic card, run \code{\link[=biol4315_doctor]{biol4315_doctor()}}.
 }
 \examples{
 \dontrun{
