@@ -161,7 +161,11 @@ install_miniforge <- function(prefix,
   if (grepl("[[:space:]]", prefix_expanded)) {
     stop(
       sprintf(
-        "Conda installation prefix cannot contain whitespace: '%s'. Please supply a path without spaces.",
+        paste0(
+          "Conda installation prefix cannot contain whitespace: '%s'. ",
+          "Please supply a path without spaces (for example on macOS: ",
+          "conda_whats_installed(prefix = \"/Users/Shared/biol4315-conda\"))."
+        ),
         prefix_expanded
       ),
       call. = FALSE

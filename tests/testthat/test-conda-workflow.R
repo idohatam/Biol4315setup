@@ -44,7 +44,11 @@ test_that("find_conda_prefix respects explicit prefix isolation and default prob
       file.path(mf_prefix, "bin", "conda"),
       file.path(mc_prefix, "bin", "conda")
     ),
-    is_executable_fn = function(p) identical(p, file.path(mf_prefix, "bin", "mamba"))
+    is_executable_fn = function(p) p %in% c(
+      file.path(mf_prefix, "bin", "conda"),
+      file.path(mf_prefix, "bin", "mamba")
+    ),
+    is_writable_fn = function(p) TRUE
   )
   expect_true(res_mf$found)
   expect_identical(res_mf$source, "~/miniforge3")
@@ -58,7 +62,8 @@ test_that("find_conda_prefix respects explicit prefix isolation and default prob
       file.path(mc_prefix, "bin", "conda"),
       file.path(mb_prefix, "bin", "conda")
     ),
-    is_executable_fn = function(p) FALSE
+    is_executable_fn = function(p) identical(p, file.path(mc_prefix, "bin", "conda")),
+    is_writable_fn = function(p) TRUE
   )
   expect_true(res_mc$found)
   expect_identical(res_mc$source, "~/miniconda3")
@@ -69,7 +74,8 @@ test_that("find_conda_prefix respects explicit prefix isolation and default prob
     prefix = NULL,
     which_fn = function(x) "",
     file_exists_fn = function(p) identical(p, file.path(mb_prefix, "bin", "conda")),
-    is_executable_fn = function(p) FALSE
+    is_executable_fn = function(p) identical(p, file.path(mb_prefix, "bin", "conda")),
+    is_writable_fn = function(p) TRUE
   )
   expect_true(res_mb$found)
   expect_identical(res_mb$source, "~/mambaforge")
@@ -79,7 +85,8 @@ test_that("find_conda_prefix respects explicit prefix isolation and default prob
     prefix = NULL,
     which_fn = function(x) file.path(path_prefix, "condabin", "conda"),
     file_exists_fn = function(p) identical(p, file.path(path_prefix, "bin", "conda")),
-    is_executable_fn = function(p) FALSE
+    is_executable_fn = function(p) identical(p, file.path(path_prefix, "bin", "conda")),
+    is_writable_fn = function(p) TRUE
   )
   expect_true(res_path$found)
   expect_identical(res_path$source, "PATH")

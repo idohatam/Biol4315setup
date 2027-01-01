@@ -81,10 +81,13 @@ sudo apt-get update && sudo apt-get install -y \
 
 ### 4. Windows Users: Install Free RStudio Server Open Source Edition (Recommended)
 
-Inside your WSL2 Ubuntu terminal, download and install the free **RStudio Server Open Source Edition** (AGPLv3) `.deb` package from [Posit's RStudio Server download page](https://posit.co/download/rstudio-server/) (select **Ubuntu / Debian** if a newer release is posted):
+Inside your WSL2 Ubuntu terminal, download and install the free **RStudio Server Open Source Edition** (AGPLv3) `.deb` package:
+
+1. Open [Posit's RStudio Server download page](https://posit.co/download/rstudio-server/) and select **Ubuntu / Debian**.
+2. Copy the current `.deb` download URL from the page and replace `<RSTUDIO_SERVER_DEB_URL>` below (`curl -fLO` uses `-f` so `curl` fails cleanly on HTTP 404 instead of saving an HTML error page as a `.deb` file):
 
 ```bash
-curl -LO https://download2.rstudio.org/server/jammy/amd64/rstudio-server-2026.12.0-298-amd64.deb
+curl -fLO <RSTUDIO_SERVER_DEB_URL>
 sudo apt-get install -y ./rstudio-server-*.deb
 rm -f rstudio-server-*.deb
 ```
