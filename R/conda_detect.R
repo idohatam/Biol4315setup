@@ -56,6 +56,8 @@ is_writable_dir <- function(path) {
 #'   `is_writable_dir()`).
 #' @param dir_exists_fn Function used to check directory existence (default:
 #'   `dir.exists`).
+#' @param path_expand_fn Function used to expand tilde-prefixed paths (default:
+#'   `path.expand`).
 #' @param warn Logical scalar indicating whether to emit `warning()` notices
 #'   when skipping unusable auto-discovered candidates or when the fallback
 #'   default prefix contains whitespace (default: `TRUE`).
@@ -72,9 +74,10 @@ find_conda_prefix <- function(prefix = NULL,
                               is_executable_fn = is_executable_file,
                               is_writable_fn = is_writable_dir,
                               dir_exists_fn = dir.exists,
+                              path_expand_fn = path.expand,
                               warn = TRUE) {
   normalize_prefix <- function(p) {
-    p <- path.expand(p)
+    p <- path_expand_fn(p)
     if (nchar(p) > 1L) {
       p <- sub("/+$", "", p)
     }

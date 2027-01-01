@@ -19,10 +19,10 @@ test_that("is_writable_dir validates existing writable directories and rejects f
 test_that("find_conda_prefix rejects non-executable, unwritable, and spaced auto-discovered candidates", {
   tmp_dir <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = FALSE)
   fake_home <- file.path(tmp_dir, "home")
-  withr::local_envvar(HOME = fake_home, R_USER = fake_home)
+  expand_fake_home <- function(p) sub("^~(?=/|$)", fake_home, p, perl = TRUE)
 
-  mf_prefix <- path.expand("~/miniforge3")
-  mc_prefix <- path.expand("~/miniconda3")
+  mf_prefix <- expand_fake_home("~/miniforge3")
+  mc_prefix <- expand_fake_home("~/miniconda3")
   sys_conda <- file.path(tmp_dir, "opt", "anaconda3")
   spaced_conda <- file.path(tmp_dir, "my conda dir", "miniforge3")
 
@@ -37,7 +37,8 @@ test_that("find_conda_prefix rejects non-executable, unwritable, and spaced auto
       ),
       is_executable_fn = function(p) identical(p, file.path(mc_prefix, "bin", "conda")),
       is_writable_fn = function(p) TRUE,
-      dir_exists_fn = function(p) FALSE
+      dir_exists_fn = function(p) FALSE,
+      path_expand_fn = expand_fake_home
     ),
     "not executable"
   )
@@ -57,7 +58,8 @@ test_that("find_conda_prefix rejects non-executable, unwritable, and spaced auto
       is_writable_fn = function(p) {
         checked_targets <<- c(checked_targets, p)
         FALSE
-      }
+      },
+      path_expand_fn = expand_fake_home
     ),
     "not writable"
   )
@@ -78,7 +80,8 @@ test_that("find_conda_prefix rejects non-executable, unwritable, and spaced auto
       is_writable_fn = function(p) {
         checked_prefix_targets <<- c(checked_prefix_targets, p)
         FALSE
-      }
+      },
+      path_expand_fn = expand_fake_home
     ),
     "not writable"
   )
@@ -94,7 +97,8 @@ test_that("find_conda_prefix rejects non-executable, unwritable, and spaced auto
       file_exists_fn = function(p) identical(p, file.path(spaced_conda, "bin", "conda")),
       is_executable_fn = function(p) identical(p, file.path(spaced_conda, "bin", "conda")),
       dir_exists_fn = function(p) FALSE,
-      is_writable_fn = function(p) TRUE
+      is_writable_fn = function(p) TRUE,
+      path_expand_fn = expand_fake_home
     ),
     "whitespace"
   )
@@ -110,7 +114,8 @@ test_that("find_conda_prefix rejects non-executable, unwritable, and spaced auto
       which_fn = function(x) file.path(mf_prefix, "bin", "conda"),
       file_exists_fn = function(p) identical(p, file.path(mf_prefix, "bin", "conda")),
       is_executable_fn = function(p) FALSE,
-      is_writable_fn = function(p) TRUE
+      is_writable_fn = function(p) TRUE,
+      path_expand_fn = expand_fake_home
     ),
     warning = function(w) {
       seen_warns <<- c(seen_warns, conditionMessage(w))
@@ -129,6 +134,7 @@ test_that("find_conda_prefix rejects non-executable, unwritable, and spaced auto
       is_executable_fn = function(p) identical(p, file.path(sys_conda, "bin", "conda")),
       dir_exists_fn = function(p) identical(p, file.path(sys_conda, "envs")),
       is_writable_fn = function(p) FALSE,
+      path_expand_fn = expand_fake_home,
       warn = FALSE
     )
   )
@@ -143,7 +149,8 @@ test_that("find_conda_prefix rejects non-executable, unwritable, and spaced auto
       which_fn = function(x) file.path(mf_prefix, "bin", "conda"),
       file_exists_fn = function(p) identical(p, file.path(mf_prefix, "bin", "conda")),
       is_executable_fn = function(p) TRUE,
-      is_writable_fn = function(p) TRUE
+      is_writable_fn = function(p) TRUE,
+      path_expand_fn = expand_fake_home
     )
   )
   expect_false(res_explicit$found)
@@ -178,7 +185,7 @@ test_that("find_conda_prefix rejects non-executable, unwritable, and spaced auto
 test_that("find_conda_prefix and install_miniforge emit macOS /Users/Shared hint when paths contain spaces", {
   tmp_dir <- normalizePath(withr::local_tempdir(), winslash = "/", mustWork = FALSE)
   spaced_home <- file.path(tmp_dir, "Jane Doe")
-  withr::local_envvar(HOME = spaced_home, R_USER = spaced_home)
+  expand_spaced_home <- function(p) sub("^~(?=/|$)", spaced_home, p, perl = TRUE)
 
   # Fallback default ~/miniforge3 contains spaces -> actionable macOS hint warning
   warns <- character()
@@ -188,7 +195,8 @@ test_that("find_conda_prefix and install_miniforge emit macOS /Users/Shared hint
       which_fn = function(x) "",
       file_exists_fn = function(p) FALSE,
       is_executable_fn = function(p) FALSE,
-      is_writable_fn = function(p) TRUE
+      is_writable_fn = function(p) TRUE,
+      path_expand_fn = expand_spaced_home
     ),
     warning = function(w) {
       warns <<- c(warns, conditionMessage(w))
@@ -197,6 +205,7 @@ test_that("find_conda_prefix and install_miniforge emit macOS /Users/Shared hint
   )
   expect_false(res_default$found)
   expect_identical(res_default$source, "default")
+  expect_identical(res_default$prefix, file.path(spaced_home, "miniforge3"))
   expect_true(any(grepl("whitespace", warns, fixed = TRUE)))
   expect_true(any(grepl('conda_whats_installed(prefix = "/Users/Shared/biol4315-conda")', warns, fixed = TRUE)))
 
